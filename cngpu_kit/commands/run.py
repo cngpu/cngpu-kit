@@ -41,13 +41,36 @@ class GPULease:
         explicit: bool = False,
         tag: str = "",
     ) -> list[int]:
-        self.lease_dir.mkdir(parents=True, exist_ok=True)
+        try:
+            created = not self.lease_dir.exists()
+            self.lease_dir.mkdir(parents=True, exist_ok=True)
+            if created:
+                try:
+                    os.chmod(self.lease_dir, 0o777)
+                except OSError:
+                    pass
+        except OSError as exc:
+            raise RuntimeError(
+                f"Cannot create GPU lease dir {self.lease_dir} ({exc}); pass --lease-dir /tmp/cngpu-leases-$USER"
+            ) from exc
         acquired: list[int] = []
         for gid in candidate_gpu_ids:
             if len(acquired) >= count:
                 break
             lock_path = self.lease_dir / f"gpu-{gid}.lock"
-            fh = open(lock_path, "a+", encoding="utf-8")
+            try:
+                flags = os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0)
+                fd = os.open(lock_path, flags, 0o666)
+                try:
+                    os.fchmod(fd, 0o666)
+                except OSError:
+                    pass
+                fh = os.fdopen(fd, "r+", encoding="utf-8")
+            except OSError as exc:
+                self.release()
+                raise RuntimeError(
+                    f"Cannot open GPU lease file {lock_path} ({exc}); pass --lease-dir /tmp/cngpu-leases-$USER"
+                ) from exc
             try:
                 fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
@@ -204,7 +227,7 @@ def run_command_leased(
     gpu_ids: list[int] | None = None,
     allow_busy: bool = False,
     timeout_s: float = 600.0,
-    sample_interval_s: float = 1.0,
+    sample_interval_s: float = 5.0,
     clean_warp_cache: bool = False,
     disable_egl: bool = False,
     cwd: str | None = None,
@@ -338,7 +361,7 @@ def run_command_leased(
                 if rss > 0:
                     rss_samples.append((dt, rss))
                 if leased_gpus:
-                    live = {g.index: g.memory_used_mib for g in backend.list_gpus()}
+                    live = backend.query_vram_used_mib()
                     used = sum(live.get(gid, 0) for gid in leased_gpus)
                     vram_samples.append((dt, used))
                 stop_evt.wait(max(0.2, sample_interval_s))
@@ -380,7 +403,7 @@ def run_command_leased(
         vram_unknown = False
         if leased_gpus:
             time.sleep(0.2)
-            live_after = {g.index: g.memory_used_mib for g in backend.list_gpus()}
+            live_after = backend.query_vram_used_mib()
             for gid in leased_gpus:
                 used = live_after.get(gid)
                 vram_after[gid] = used

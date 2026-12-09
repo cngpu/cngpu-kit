@@ -296,7 +296,31 @@ class MusaS5000Backend(HardwareBackend):
             )
         return gpus
 
-    def collect_doctor_facts(self, quick: bool = False) -> tuple[dict[str, Any], list[dict[str, Any]], list[str]]:
+    def query_vram_used_mib(self) -> dict[int, int]:
+        """Single lightweight mthreads-gmi poll (avoids query-compute-apps fork during monitoring)."""
+        rc, out, _ = _run_cmd(
+            ["mthreads-gmi", "--query-gpu=index,memory.used", "--format=csv,noheader"],
+            timeout=6.0,
+        )
+        if rc != 0 or not out:
+            return {}
+        res: dict[int, int] = {}
+        for line in out.splitlines():
+            parts = [p.strip() for p in line.split(",")]
+            if len(parts) < 2:
+                continue
+            idx = _parse_int(parts[0])
+            used = _parse_int(parts[1])
+            if idx is not None and used is not None:
+                res[idx] = used
+        return res
+
+    def collect_doctor_facts(
+        self,
+        quick: bool = False,
+        *,
+        require_gpu: bool = False,
+    ) -> tuple[dict[str, Any], list[dict[str, Any]], list[str]]:
         anomalies: list[dict[str, Any]] = []
         next_actions: list[str] = []
 
@@ -305,37 +329,81 @@ class MusaS5000Backend(HardwareBackend):
         busy_gpus = [g.index for g in gpus if not g.is_idle]
 
         musa_home = os.environ.get("MUSA_HOME", "/usr/local/musa")
-        mcc_bin = shutil.which("mcc") or (str(Path(musa_home) / "bin" / "mcc") if (Path(musa_home) / "bin" / "mcc").is_file() else None)
         llvm_nm_bin = shutil.which("llvm-nm") or (
             str(Path(musa_home) / "bin" / "llvm-nm") if (Path(musa_home) / "bin" / "llvm-nm").is_file() else None
         )
-
-        mcc_ver = None
-        if mcc_bin:
-            rc, out, _ = _run_cmd([mcc_bin, "--version"], timeout=5.0)
-            if rc == 0 and out:
-                mcc_ver = out.splitlines()[0]
-
-        driver_dll, lib_status = _load_musa_driver()
-        first_bus = gpus[0].bus_id if gpus else None
-        driver_attrs = _query_driver_attributes(driver_dll, first_bus)
-
-        peermem = _check_peermem_safe()
         egl = _check_egl_icd()
-        roce = _check_roce_hcas()
+
+        # Delegate deep runtime diagnostics to s5000_opt.doctor when installed (single source of truth).
+        s5000_opt_report: dict[str, Any] | None = None
+        doctor_provider = "builtin"
+        if not quick:
+            try:
+                import s5000_opt.doctor as _s5000_doctor
+
+                s5000_opt_report = _s5000_doctor.run_doctor()
+                doctor_provider = "s5000_opt"
+            except Exception:
+                s5000_opt_report = None
+
+        if s5000_opt_report is not None:
+            mcc_info = s5000_opt_report.get("mcc", {})
+            mcc_bin = mcc_info.get("path")
+            mcc_ver_raw = mcc_info.get("version")
+            mcc_ver = mcc_ver_raw.splitlines()[0] if isinstance(mcc_ver_raw, str) and mcc_ver_raw else None
+            lib_status = {
+                k: ({"status": "ok"} if v.get("loadable") else {"status": "missing", "error": v.get("error")})
+                for k, v in s5000_opt_report.get("libraries", {}).items()
+            }
+            opt_devs = s5000_opt_report.get("gpu", {}).get("devices", [])
+            if opt_devs and isinstance(opt_devs[0].get("driver_attributes"), dict):
+                driver_attrs = {
+                    k: (int(v) if isinstance(v, bool) else v)
+                    for k, v in opt_devs[0]["driver_attributes"].items()
+                }
+            else:
+                driver_dll, _ = _load_musa_driver()
+                driver_attrs = _query_driver_attributes(driver_dll, gpus[0].bus_id if gpus else None)
+            rdma_raw = s5000_opt_report.get("rdma", {})
+            peermem = {
+                "status": "ok" if rdma_raw.get("mt_peermem") else "not_loaded",
+                "modules": ["mt_peermem"] if rdma_raw.get("mt_peermem") else [],
+            }
+            roce_ports = rdma_raw.get("rocev2_ports", [])
+            roce = {
+                "count": len(roce_ports),
+                "hcas": [
+                    {"name": p.get("adapter"), "port": p.get("port"), "state": p.get("state"), "rate": p.get("rate")}
+                    for p in roce_ports
+                ],
+            }
+            abi_probes = dict(s5000_opt_report.get("abi", {}))
+            jit_cache = s5000_opt_report.get("jit_cache")
+        else:
+            mcc_bin = shutil.which("mcc") or (str(Path(musa_home) / "bin" / "mcc") if (Path(musa_home) / "bin" / "mcc").is_file() else None)
+            mcc_ver = None
+            if mcc_bin:
+                rc, out, _ = _run_cmd([mcc_bin, "--version"], timeout=5.0)
+                if rc == 0 and out:
+                    mcc_ver = out.splitlines()[0]
+            driver_dll, lib_status = _load_musa_driver()
+            first_bus = gpus[0].bus_id if gpus else None
+            driver_attrs = _query_driver_attributes(driver_dll, first_bus)
+            peermem = _check_peermem_safe()
+            roce = _check_roce_hcas()
+            abi_probes = {}
+            if not quick:
+                for mod, pkg in (("deep_ep", "deep_ep"), ("mooncake.engine", "mooncake")):
+                    abi_probes[mod] = _probe_python_module_abi(mod, pkg)
+            jit_cache = None
 
         packages = {pkg: _pkg_ver(pkg) for pkg in _TRACKED_PACKAGES}
         installed_packages = {k: v for k, v in packages.items() if v is not None}
 
-        abi_probes: dict[str, Any] = {}
-        if not quick:
-            for mod, pkg in (("deep_ep", "deep_ep"), ("mooncake.engine", "mooncake")):
-                abi_probes[mod] = _probe_python_module_abi(mod, pkg)
-
         # Anomaly analysis tailored specifically for MTT S5000 agents
         if not gpus:
             anomalies.append({
-                "severity": "error",
+                "severity": "error" if require_gpu else "warn",
                 "code": "NO_MUSA_GPU_DETECTED",
                 "message": "mthreads-gmi returned no GPUs (running on CPU host or MUSA driver unavailable).",
             })
@@ -366,6 +434,21 @@ class MusaS5000Backend(HardwareBackend):
                 })
                 next_actions.append(f"Run `cngpu kb match --query libmusart.so.4` for the MUSA 5.2 rebuild patch for {mod}.")
 
+        if isinstance(jit_cache, dict):
+            for cache_name, info in jit_cache.items():
+                if info.get("empty_files"):
+                    anomalies.append({
+                        "severity": "warn",
+                        "code": "EMPTY_JIT_SHARED_OBJECT",
+                        "message": f"s5000_opt JIT cache `{cache_name}` has 0-byte .so files: {info['empty_files'][:3]}",
+                    })
+                elif not info.get("writable", True):
+                    anomalies.append({
+                        "severity": "warn",
+                        "code": "JIT_CACHE_READONLY",
+                        "message": f"s5000_opt JIT cache `{cache_name}` is not writable: {info.get('path')}",
+                    })
+
         if egl["headless_server"] and gpus:
             anomalies.append({
                 "severity": "info",
@@ -375,10 +458,8 @@ class MusaS5000Backend(HardwareBackend):
             })
             next_actions.append("For MuJoCo/MjLab robotics, set MUJOCO_GL=disable and use MusaBatchCamera or Viser.")
 
-        if sys.version_info[:2] == (3, 10) and installed_packages.get("torch-musa"):
-            pass
-
         facts: dict[str, Any] = {
+            "doctor_provider": doctor_provider,
             "host": {
                 "platform": platform.platform(),
                 "python": platform.python_version(),
@@ -414,4 +495,6 @@ class MusaS5000Backend(HardwareBackend):
                 "WARP_CACHE_PATH": os.environ.get("WARP_CACHE_PATH"),
             },
         }
+        if jit_cache is not None:
+            facts["jit_cache"] = jit_cache
         return facts, anomalies, next_actions

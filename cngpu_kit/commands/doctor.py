@@ -11,19 +11,39 @@ def run_doctor(
     require_gpu: bool = False,
 ) -> AgentResponse:
     timer = Timer()
-    facts, anomalies, next_actions = backend.collect_doctor_facts(quick=quick)
+    try:
+        facts, anomalies, next_actions = backend.collect_doctor_facts(quick=quick, require_gpu=require_gpu)
+    except TypeError:
+        facts, anomalies, next_actions = backend.collect_doctor_facts(quick=quick)
 
     gpu_count = facts.get("gpus", {}).get("count", 0)
     idle_count = len(facts.get("gpus", {}).get("idle_indices", []))
+
+    # Enforce strict consistency between severity, status, and exit_code:
+    # - Any severity=="error" => status="fail", exit_code=EXIT_ENV_FAIL (2)
+    # - Else any severity=="warn" => status="warn", exit_code=0
+    # - Else => status="ok", exit_code=0
+    if require_gpu and gpu_count == 0:
+        for a in anomalies:
+            if a.get("code") == "NO_MUSA_GPU_DETECTED":
+                a["severity"] = "error"
+        if not any(a.get("severity") == "error" for a in anomalies):
+            anomalies.append({
+                "severity": "error",
+                "code": "NO_GPU_DETECTED",
+                "message": "--require-gpu was set, but 0 GPUs were detected.",
+            })
+    elif not require_gpu and gpu_count == 0:
+        for a in anomalies:
+            if a.get("code") == "NO_MUSA_GPU_DETECTED" and a.get("severity") == "error":
+                a["severity"] = "warn"
+
     has_error = any(a.get("severity") == "error" for a in anomalies)
     has_warn = any(a.get("severity") == "warn" for a in anomalies)
 
-    if require_gpu and gpu_count == 0:
+    if has_error:
         status = "fail"
         exit_code = EXIT_ENV_FAIL
-    elif has_error:
-        status = "fail" if require_gpu else "warn"
-        exit_code = EXIT_ENV_FAIL if require_gpu else EXIT_OK
     elif has_warn:
         status = "warn"
         exit_code = EXIT_OK
@@ -31,8 +51,9 @@ def run_doctor(
         status = "ok"
         exit_code = EXIT_OK
 
+    provider = facts.get("doctor_provider", "builtin")
     summary = (
-        f"{backend.vendor} {backend.arch}: {gpu_count} GPU(s) detected ({idle_count} idle), "
+        f"{backend.vendor} {backend.arch} ({provider}): {gpu_count} GPU(s) detected ({idle_count} idle), "
         f"{len(facts.get('python_packages', {}))} tracked Python packages, "
         f"{len(anomalies)} finding(s)."
     )

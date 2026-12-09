@@ -112,6 +112,8 @@ class TestKBAndCatalog(unittest.TestCase):
         repos = " ".join(e["source_repo"] for e in entries)
         for repo in ("s5000-infra", "s5000-sim-lab", "cycles_musa", "commx_musa", "deepinfer_musa", "specserve_musa"):
             self.assertIn(repo, repos)
+        for e in entries:
+            self.assertIn(e.get("verified_by"), ("local-hw", "upstream-reported"))
 
     def test_kb_match_symptoms(self) -> None:
         m_ccd = match_errata("CUDA error 700 in ccd_kernel")
@@ -431,6 +433,158 @@ class TestProfileAndBenchAB(unittest.TestCase):
                 lease_dir=Path(td),
             )
             self.assertEqual(resp_to.exit_code, EXIT_TIMEOUT)
+
+
+class TestIntegrationAndHardening(unittest.TestCase):
+    def test_doctor_status_severity_exit_code_consistency(self) -> None:
+        from cngpu_kit.commands.doctor import run_doctor
+
+        class _ZeroGpuBackend(_FakeBackend):
+            def collect_doctor_facts(self, quick: bool = False, *, require_gpu: bool = False):
+                anoms = [{"severity": "error" if require_gpu else "warn", "code": "NO_MUSA_GPU_DETECTED", "message": "0 GPUs"}]
+                return {"gpus": {"count": 0, "idle_indices": []}, "python_packages": {}}, anoms, []
+
+        r_soft = run_doctor(_ZeroGpuBackend(gpus=[]), require_gpu=False)
+        self.assertEqual(r_soft.status, "warn")
+        self.assertEqual(r_soft.exit_code, EXIT_OK)
+        self.assertEqual(r_soft.anomalies[0]["severity"], "warn")
+
+        r_req = run_doctor(_ZeroGpuBackend(gpus=[]), require_gpu=True)
+        self.assertEqual(r_req.status, "fail")
+        self.assertEqual(r_req.exit_code, EXIT_ENV_FAIL)
+        self.assertEqual(r_req.anomalies[0]["severity"], "error")
+
+    def test_main_global_exception_returns_json_envelope(self) -> None:
+        from unittest import mock
+
+        buf = io.StringIO()
+        with mock.patch("cngpu_kit.cli.run_doctor", side_effect=PermissionError("simulated /tmp/cngpu-leases EACCES")):
+            with redirect_stdout(buf):
+                rc = main(["doctor", "--json"])
+        self.assertEqual(rc, 1)
+        data = json.loads(buf.getvalue())
+        self.assertEqual(data["status"], "fail")
+        self.assertEqual(data["exit_code"], 1)
+        self.assertIn("PermissionError", data["summary"])
+        self.assertEqual(data["facts"]["exception_type"], "PermissionError")
+
+    def test_opt_commands_and_graph_budget(self) -> None:
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            rc = main(["opt", "graph-budget", "--layers", "48", "--max-seqs", "256", "--json"])
+        self.assertEqual(rc, EXIT_OK)
+        data = json.loads(buf.getvalue())
+        self.assertEqual(data["facts"]["cudagraph_mode"], "FULL_DECODE_ONLY")
+        self.assertLessEqual(data["facts"]["estimated_live_graphs"], 1750)
+        self.assertTrue(data["facts"]["would_overflow_1900_default"])
+
+        buf_en = io.StringIO()
+        with redirect_stdout(buf_en):
+            rc_en = main(["opt", "enable", "--layers", "48", "--disable", "kvio", "--json"])
+        self.assertEqual(rc_en, EXIT_OK)
+        env = json.loads(buf_en.getvalue())["facts"]["env"]
+        self.assertEqual(env["S5000_OPT_ENABLE"], "1")
+        self.assertEqual(env["S5000_OPT_DISABLE_KVIO"], "1")
+        self.assertEqual(env["VLLM_MUSA_AUTO_GRAPH_BUDGET"], "1")
+
+    def test_cngpu_yaml_manifest_discovery_in_catalog(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            repo_dir = Path(td) / "demo-gpu-repo"
+            repo_dir.mkdir()
+            (repo_dir / "cngpu.yaml").write_text(
+                "\n".join([
+                    "schema_version: cngpu-manifest/v1",
+                    "name: demo-gpu-repo",
+                    "repo: https://github.com/cngpu/demo-gpu-repo",
+                    "hardware: mtt-s5000",
+                    "status: verified",
+                    "summary: Synthetic plugin repo for manifest test.",
+                    "scope:",
+                    "  - custom-ops",
+                    "frameworks:",
+                    "  - PyTorch",
+                    "capabilities:",
+                    "  python_package: nonexistent_demo_pkg",
+                    "  unlocks_commands:",
+                    "    - cngpu doctor (demo plugin)",
+                ]),
+                encoding="utf-8",
+            )
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                rc = main(["catalog", "--manifest-dir", td, "--json"])
+            self.assertEqual(rc, EXIT_OK)
+            data = json.loads(buf.getvalue())
+            names = {p["name"]: p for p in data["facts"]["projects"]}
+            self.assertIn("demo-gpu-repo", names)
+            self.assertEqual(names["demo-gpu-repo"]["source"], "manifest")
+            self.assertFalse(names["demo-gpu-repo"]["installed"])
+            self.assertEqual(names["demo-gpu-repo"]["unlocks_commands"], ["cngpu doctor (demo plugin)"])
+
+    def test_verify_media_png_header_and_missing(self) -> None:
+        import zlib
+
+        def _make_png(w: int, h: int, rows: list[bytes]) -> bytes:
+            def chunk(ctype: bytes, payload: bytes) -> bytes:
+                return struct.pack(">I", len(payload)) + ctype + payload + struct.pack(">I", zlib.crc32(ctype + payload) & 0xFFFFFFFF)
+
+            ihdr = struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)
+            raw = b"".join(b"\x00" + r for r in rows)
+            return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b"")
+
+        with tempfile.TemporaryDirectory() as td:
+            good = Path(td) / "good.png"
+            good.write_bytes(_make_png(2, 2, [b"\x00\x00\x00\xff\xff\xff", b"\x10\x80\xf0\xf0\x20\x10"]))
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                rc = main(["verify-media", str(good), "--json"])
+            self.assertEqual(rc, EXIT_OK)
+            d = json.loads(buf.getvalue())
+            self.assertEqual(d["facts"]["files"][0]["width"], 2)
+            self.assertEqual(d["facts"]["files"][0]["height"], 2)
+
+            buf2 = io.StringIO()
+            with redirect_stdout(buf2):
+                rc2 = main(["verify-media", str(Path(td) / "missing.png"), "--json"])
+            self.assertEqual(rc2, 1)
+
+    def test_s5000_opt_delegation_in_profile_and_doctor(self) -> None:
+        import types
+        from unittest import mock
+        from cngpu_kit.backends.musa_s5000 import MusaS5000Backend
+
+        fake_pkg = types.ModuleType("s5000_opt")
+        fake_prof = types.ModuleType("s5000_opt.profiler")
+        fake_prof._summarize = lambda events, acts: {
+            "activities": acts,
+            "total_gpu_ms": 1.234,
+            "graph_replays": 2,
+            "kernels": [{"kernel": "fake_gemm", "calls": 3, "total_gpu_ms": 1.234, "mean_gpu_us": 411.3, "gpu_percent": 100.0}],
+            "findings": [{"name": "Eager Launch Cliff", "evidence": ["tiny_k"], "action": "Set S5000_OPT_ENABLE=1"}],
+        }
+        fake_doc = types.ModuleType("s5000_opt.doctor")
+        fake_doc.run_doctor = lambda: {
+            "libraries": {"libmusa.so": {"loadable": True}},
+            "mcc": {"path": "/usr/local/musa/bin/mcc", "version": "mcc 5.2.0"},
+            "gpu": {"device_count": 1, "devices": [{"driver_attributes": {"VMM_SUPPORTED": True}}]},
+            "rdma": {"mt_peermem": True, "rocev2_ports": [{"adapter": "mlx5_0", "port": "1", "state": "ACTIVE", "rate": "400 Gb/sec"}]},
+            "abi": {"deep_ep": {"status": "ok"}, "mooncake": {"status": "ok"}},
+            "jit_cache": {"moe_fusion": {"path": "/tmp/x", "writable": True, "shared_objects": 1, "empty_files": []}},
+        }
+        with mock.patch.dict(sys.modules, {"s5000_opt": fake_pkg, "s5000_opt.profiler": fake_prof, "s5000_opt.doctor": fake_doc}):
+            with tempfile.TemporaryDirectory() as td:
+                tf = Path(td) / "t.json"
+                tf.write_text(json.dumps({"traceEvents": []}), encoding="utf-8")
+                resp_p = run_profile(_FakeBackend(), trace_file=tf, top_k=5)
+                self.assertEqual(resp_p.facts["profiler_provider"], "s5000_opt")
+                self.assertEqual(resp_p.anomalies[0]["code"], "EAGER_LAUNCH_CLIFF")
+
+            backend = MusaS5000Backend()
+            with mock.patch.object(backend, "list_gpus", return_value=[GPUInfo(0, "MTT S5000", 0, 81920)]):
+                facts, _anoms, _acts = backend.collect_doctor_facts(quick=False)
+            self.assertEqual(facts["doctor_provider"], "s5000_opt")
+            self.assertEqual(facts["musa"]["driver_attributes"]["VMM_SUPPORTED"], 1)
+            self.assertIn("jit_cache", facts)
 
 
 if __name__ == "__main__":

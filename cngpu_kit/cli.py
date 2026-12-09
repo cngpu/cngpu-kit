@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 import sys
+import traceback
 
 from . import __version__
 from .backends import get_backend
@@ -17,9 +18,17 @@ from .commands.kb import (
     run_kb_match,
     run_kb_show,
 )
+from .commands.opt import (
+    format_opt_human,
+    run_opt_check,
+    run_opt_enable,
+    run_opt_graph_budget,
+    run_opt_status,
+)
 from .commands.profile import format_profile_human, run_profile
 from .commands.run import DEFAULT_LEASE_DIR, format_run_human, run_command_leased
-from .schema import EXIT_ERROR, AgentResponse
+from .commands.verify_media import format_verify_media_human, run_verify_media
+from .schema import EXIT_ERROR, AgentResponse, truncate_text
 
 
 def _parse_gpu_ids(raw: str) -> list[int]:
@@ -65,7 +74,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_run.add_argument("--gpu-ids", type=str, default=None, help="Explicit comma-separated GPU IDs to lease (e.g. 6,7)")
     p_run.add_argument("--allow-busy", action="store_true", help="Allow leasing GPUs with existing VRAM usage")
     p_run.add_argument("--timeout", type=float, default=600.0, help="Hard timeout in seconds (default: 600)")
-    p_run.add_argument("--sample-interval", type=float, default=1.0, help="RSS/VRAM polling interval in seconds")
+    p_run.add_argument("--sample-interval", type=float, default=5.0, help="RSS/VRAM polling interval in seconds (default: 5)")
     p_run.add_argument("--clean-warp-cache", action="store_true", help="Run with fresh temporary WARP_CACHE_PATH")
     p_run.add_argument("--disable-egl", action="store_true", help="Set MUJOCO_GL=disable for headless robotics")
     p_run.add_argument("--cwd", type=str, default=None, help="Working directory for the command")
@@ -128,20 +137,50 @@ def build_parser() -> argparse.ArgumentParser:
     p_kbm.add_argument("--json", action="store_true", dest="as_json", default=argparse.SUPPRESS, help="Emit structured JSON envelope")
 
     # 7. catalog
-    p_cat = sub.add_parser("catalog", help="List verified S5000 open-source repos on cngpu.org")
+    p_cat = sub.add_parser("catalog", help="List verified S5000 open-source repos (aggregating cngpu.yaml manifests)")
     p_cat.add_argument("--scope", type=str, default=None, help="Filter by domain scope")
     p_cat.add_argument("--framework", type=str, default=None, help="Filter by framework")
+    p_cat.add_argument("--manifest-dir", type=Path, action="append", default=None, help="Additional directory/file to scan for cngpu.yaml")
     p_cat.add_argument("--json", action="store_true", dest="as_json", default=argparse.SUPPRESS, help="Emit structured JSON envelope")
+
+    # 8. opt (delegates to s5000_opt / s5000-infra runtime capabilities)
+    p_opt = sub.add_parser("opt", help="Inspect, verify, and configure s5000-infra (s5000_opt) runtime optimizations")
+    p_opt.add_argument("--json", action="store_true", dest="as_json", default=argparse.SUPPRESS, help="Emit structured JSON envelope")
+    opt_sub = p_opt.add_subparsers(dest="opt_cmd", required=True)
+
+    p_os = opt_sub.add_parser("status", help="Show s5000_opt installation, hooks, and active env toggles")
+    p_os.add_argument("--json", action="store_true", dest="as_json", default=argparse.SUPPRESS, help="Emit structured JSON envelope")
+
+    p_oc = opt_sub.add_parser("check", help="Verify s5000_opt bootstrap activation and vLLM/SGLang patch imports")
+    p_oc.add_argument("--json", action="store_true", dest="as_json", default=argparse.SUPPRESS, help="Emit structured JSON envelope")
+
+    p_oe = opt_sub.add_parser("enable", help="Emit shell exports or JSON env to enable S5000_OPT_ENABLE=1 & graph budget")
+    p_oe.add_argument("--layers", type=int, default=None, help="Model hidden layer count to auto-configure MUSA graph budget")
+    p_oe.add_argument("--max-seqs", type=int, default=512, help="max_num_seqs for graph capture ladder (default: 512)")
+    p_oe.add_argument("--piecewise", action="store_true", help="Prefer FULL_AND_PIECEWISE instead of FULL_DECODE_ONLY")
+    p_oe.add_argument("--safe-cap", type=int, default=1750, help="Live MUSA graph cap (default: 1750)")
+    p_oe.add_argument("--disable", action="append", default=None, help="Subsystem to disable (repeatable, e.g. --disable kvio)")
+    p_oe.add_argument("--verbose", action="store_true", help="Set S5000_OPT_VERBOSE=1")
+    p_oe.add_argument("--json", action="store_true", dest="as_json", default=argparse.SUPPRESS, help="Emit structured JSON envelope")
+
+    p_og = opt_sub.add_parser("graph-budget", help="Plan rotation-free MUSA Graph capture sizes via s5000_opt.graph_budget")
+    p_og.add_argument("--layers", type=int, required=True, help="Model num_hidden_layers (e.g. 48 for Qwen3-30B, 61 for DeepSeek-V3)")
+    p_og.add_argument("--max-seqs", type=int, default=512, help="max_num_seqs (default: 512)")
+    p_og.add_argument("--piecewise", action="store_true", help="Prefer FULL_AND_PIECEWISE instead of FULL_DECODE_ONLY")
+    p_og.add_argument("--safe-cap", type=int, default=1750, help="Safe live graph executable cap (default: 1750)")
+    p_og.add_argument("--json", action="store_true", dest="as_json", default=argparse.SUPPRESS, help="Emit structured JSON envelope")
+
+    # 9. verify-media
+    p_vm = sub.add_parser("verify-media", help="Programmatically validate headless PNG/MP4/GIF renders & rollout videos")
+    p_vm.add_argument("paths", nargs="+", help="Media file path(s) to verify")
+    p_vm.add_argument("--min-frames", type=int, default=2, help="Minimum frames required for video/GIF (default: 2)")
+    p_vm.add_argument("--allow-non-yuv420p", action="store_true", help="Do not warn on non-yuv420p MP4 pixel formats")
+    p_vm.add_argument("--json", action="store_true", dest="as_json", default=argparse.SUPPRESS, help="Emit structured JSON envelope")
 
     return parser
 
 
-def main(argv: list[str] | None = None) -> int:
-    parser = build_parser()
-    args = parser.parse_args(argv)
-    as_json = bool(getattr(args, "as_json", False))
-    compact = bool(getattr(args, "compact", False))
-
+def _dispatch(args: argparse.Namespace, *, as_json: bool, compact: bool) -> int:
     try:
         backend = get_backend(args.backend)
     except ValueError as exc:
@@ -243,10 +282,71 @@ def main(argv: list[str] | None = None) -> int:
         return _emit(resp, as_json=as_json, compact=compact, human_fn=format_kb_human)
 
     if args.command == "catalog":
-        resp = run_catalog(backend, scope=args.scope, framework=args.framework)
+        resp = run_catalog(
+            backend,
+            scope=args.scope,
+            framework=args.framework,
+            manifest_dirs=args.manifest_dir,
+        )
         return _emit(resp, as_json=as_json, compact=compact, human_fn=format_kb_human)
 
+    if args.command == "opt":
+        if args.opt_cmd == "status":
+            resp = run_opt_status(backend)
+        elif args.opt_cmd == "check":
+            resp = run_opt_check(backend)
+        elif args.opt_cmd == "enable":
+            resp = run_opt_enable(
+                backend,
+                num_hidden_layers=args.layers,
+                max_num_seqs=args.max_seqs,
+                piecewise=args.piecewise,
+                safe_cap=args.safe_cap,
+                disable=args.disable,
+                verbose=args.verbose,
+            )
+        else:
+            resp = run_opt_graph_budget(
+                backend,
+                num_hidden_layers=args.layers,
+                max_num_seqs=args.max_seqs,
+                piecewise=args.piecewise,
+                safe_cap=args.safe_cap,
+            )
+        return _emit(resp, as_json=as_json, compact=compact, human_fn=format_opt_human)
+
+    if args.command == "verify-media":
+        resp = run_verify_media(
+            backend,
+            args.paths,
+            min_frames=args.min_frames,
+            require_yuv420p=not args.allow_non_yuv420p,
+        )
+        return _emit(resp, as_json=as_json, compact=compact, human_fn=format_verify_media_human)
+
     return EXIT_ERROR
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    as_json = bool(getattr(args, "as_json", False))
+    compact = bool(getattr(args, "compact", False))
+    try:
+        return _dispatch(args, as_json=as_json, compact=compact)
+    except Exception as exc:
+        resp = AgentResponse(
+            command=getattr(args, "command", "unknown") or "unknown",
+            backend=getattr(args, "backend", "auto") or "auto",
+            status="fail",
+            exit_code=EXIT_ERROR,
+            summary=f"Unhandled {type(exc).__name__}: {exc}",
+            facts={
+                "exception_type": type(exc).__name__,
+                "traceback_tail": truncate_text(traceback.format_exc(), 1600),
+            },
+        )
+        return _emit(resp, as_json=as_json, compact=compact, human_fn=lambda r: f"[cngpu {r.command}] ERROR: {r.summary}")
 
 
 if __name__ == "__main__":

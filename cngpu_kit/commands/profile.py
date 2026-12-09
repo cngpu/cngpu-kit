@@ -223,6 +223,102 @@ def _profile_python_script(script_path: str, script_args: list[str], trace_out: 
     return (events if isinstance(events, list) else []), labels, combined_stdout
 
 
+_OPT_FINDING_META = {
+    "Eager Launch Cliff": ("EAGER_LAUNCH_CLIFF", "S5000-LLM-001"),
+    "SwiGLU quantization fallback": ("UNFUSED_SWIGLU_FP8_QUANT", "S5000-LLM-003"),
+    "Possible unfused RMSNorm and FP8 quantization": ("UNFUSED_RMSNORM_FP8_QUANT", "S5000-LLM-003"),
+    "Possible serialized P2P copies": ("SERIALIZED_P2P_COPY", "S5000-COMM-001"),
+}
+
+
+def _count_graph_captures(events: list[dict[str, Any]]) -> int:
+    count = 0
+    for ev in events:
+        cat = str(ev.get("cat", ""))
+        name = str(ev.get("name", "")).lower()
+        if (cat.endswith("_runtime") or cat.endswith("_driver")) and ("streamendcapture" in name or "graphinstantiate" in name):
+            count += 1
+    return count
+
+
+def _normalize_s5000_opt_report(opt_report: dict[str, Any], top_k: int, *, graph_captures: int = 0) -> dict[str, Any]:
+    raw_kernels = opt_report.get("kernels", [])
+    top_kernels = [
+        {
+            "kernel": r["kernel"],
+            "calls": int(r["calls"]),
+            "total_gpu_ms": round(float(r["total_gpu_ms"]), 3),
+            "mean_gpu_us": round(float(r["mean_gpu_us"]), 2),
+            "gpu_percent": round(float(r["gpu_percent"]), 2),
+        }
+        for r in raw_kernels[:top_k]
+    ]
+    anomalies: list[dict[str, Any]] = []
+    next_actions: list[str] = []
+    for finding in opt_report.get("findings", []):
+        name = str(finding.get("name", "Bottleneck"))
+        code, kb_id = _OPT_FINDING_META.get(name, ("S5000_OPT_FINDING", ""))
+        evidence = finding.get("evidence", [])
+        action = str(finding.get("action", ""))
+        entry: dict[str, Any] = {
+            "severity": "warn",
+            "code": code,
+            "message": f"{name}: {', '.join(str(e) for e in evidence[:5])}",
+        }
+        if kb_id:
+            entry["kb_id"] = kb_id
+        anomalies.append(entry)
+        if action:
+            next_actions.append(action)
+    if graph_captures >= 1400:
+        anomalies.append({
+            "severity": "warn",
+            "code": "GRAPH_CAP_APPROACHING_1900",
+            "kb_id": "S5000-LLM-001",
+            "message": f"Observed {graph_captures} graph captures/instantiations (MUSA live executable cap ~1,900).",
+        })
+        next_actions.append("Use `cngpu opt graph-budget` / FULL_DECODE_ONLY geometric capture sizes (<=1,750 live graphs).")
+    return {
+        "profiler_provider": "s5000_opt",
+        "activities": list(opt_report.get("activities", [])),
+        "total_gpu_ms": round(float(opt_report.get("total_gpu_ms", 0.0)), 3),
+        "unique_kernels": len(raw_kernels),
+        "total_kernel_calls": sum(int(r.get("calls", 0)) for r in raw_kernels),
+        "graph_replays": int(opt_report.get("graph_replays", 0)),
+        "graph_captures": graph_captures,
+        "top_kernels": top_kernels,
+        "anomalies": anomalies,
+        "next_actions": next_actions,
+    }
+
+
+def _run_with_fd1_capture(fn):
+    captured = io.StringIO()
+    saved_fd1: int | None = None
+    native_out_text = ""
+    with tempfile.TemporaryFile(mode="w+b") as fd_buf:
+        try:
+            sys.stdout.flush()
+            try:
+                saved_fd1 = os.dup(1)
+                os.dup2(fd_buf.fileno(), 1)
+            except OSError:
+                saved_fd1 = None
+            with redirect_stdout(captured):
+                result = fn()
+        finally:
+            if saved_fd1 is not None:
+                try:
+                    sys.stdout.flush()
+                except Exception:
+                    pass
+                os.dup2(saved_fd1, 1)
+                os.close(saved_fd1)
+            fd_buf.seek(0)
+            native_out_text = fd_buf.read().decode("utf-8", errors="replace")
+    return result, (native_out_text + captured.getvalue()).strip()
+
+
 def run_profile(
     backend: HardwareBackend,
     *,
@@ -235,6 +331,13 @@ def run_profile(
     timer = Timer()
     artifacts: list[dict[str, str]] = []
     script_stdout = ""
+    report: dict[str, Any] | None = None
+
+    try:
+        import s5000_opt.profiler as _opt_profiler
+    except Exception:
+        _opt_profiler = None
+
     try:
         if trace_file is not None:
             if not trace_file.is_file():
@@ -264,6 +367,15 @@ def run_profile(
                 )
             activities = ["trace_file"]
             artifacts.append({"kind": "input_trace", "path": str(trace_file.resolve())})
+            if _opt_profiler is not None and hasattr(_opt_profiler, "_summarize"):
+                report = _normalize_s5000_opt_report(
+                    _opt_profiler._summarize(events, activities),
+                    top_k=top_k,
+                    graph_captures=_count_graph_captures(events),
+                )
+            else:
+                report = summarize_trace_events(events, activities, top_k=top_k)
+                report["profiler_provider"] = "builtin"
         elif script_path is not None:
             if not script_path.is_file():
                 return AgentResponse(
@@ -274,9 +386,24 @@ def run_profile(
                     elapsed_ms=timer.elapsed_ms,
                     summary=f"Script file not found: {script_path}",
                 )
-            events, activities, script_stdout = _profile_python_script(str(script_path), script_args or [], trace_out)
-            if trace_out is not None:
-                artifacts.append({"kind": "chrome_trace", "path": str(trace_out.resolve())})
+            if _opt_profiler is not None and trace_out is None:
+                opt_rep, script_stdout = _run_with_fd1_capture(
+                    lambda: _opt_profiler.profile_script(str(script_path), script_args or [])
+                )
+                report = _normalize_s5000_opt_report(opt_rep, top_k=top_k)
+            else:
+                events, activities, script_stdout = _profile_python_script(str(script_path), script_args or [], trace_out)
+                if trace_out is not None:
+                    artifacts.append({"kind": "chrome_trace", "path": str(trace_out.resolve())})
+                if _opt_profiler is not None and hasattr(_opt_profiler, "_summarize"):
+                    report = _normalize_s5000_opt_report(
+                        _opt_profiler._summarize(events, activities),
+                        top_k=top_k,
+                        graph_captures=_count_graph_captures(events),
+                    )
+                else:
+                    report = summarize_trace_events(events, activities, top_k=top_k)
+                    report["profiler_provider"] = "builtin"
         else:
             return AgentResponse(
                 command="profile",
@@ -296,16 +423,16 @@ def run_profile(
             summary=f"Profiling failed: {exc}",
         )
 
-    report = summarize_trace_events(events, activities, top_k=top_k)
+    assert report is not None
     if script_stdout:
         report["script_stdout_tail"] = truncate_text(script_stdout, 1200)
     anomalies = report.pop("anomalies")
     next_actions = report.pop("next_actions")
     status = "warn" if anomalies else "ok"
     summary = (
-        f"Profiled {report['total_kernel_calls']} kernel calls ({report['unique_kernels']} unique, "
-        f"total {report['total_gpu_ms']} ms, graph_replays={report['graph_replays']}), "
-        f"{len(anomalies)} bottleneck finding(s)."
+        f"Profiled ({report.get('profiler_provider', 'builtin')}) {report['total_kernel_calls']} kernel calls "
+        f"({report['unique_kernels']} unique, total {report['total_gpu_ms']} ms, "
+        f"graph_replays={report['graph_replays']}), {len(anomalies)} bottleneck finding(s)."
     )
     return AgentResponse(
         command="profile",

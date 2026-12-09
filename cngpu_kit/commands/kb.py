@@ -7,6 +7,7 @@ import re
 from typing import Any
 
 from ..backends.base import HardwareBackend
+from ..manifests import build_dynamic_catalog
 from ..schema import EXIT_ERROR, EXIT_OK, AgentResponse, Timer
 
 _DATA_DIR = Path(__file__).resolve().parent.parent / "data"
@@ -164,9 +165,10 @@ def run_catalog(
     *,
     scope: str | None = None,
     framework: str | None = None,
+    manifest_dirs: list[Path] | None = None,
 ) -> AgentResponse:
     timer = Timer()
-    cat = load_catalog()
+    cat = build_dynamic_catalog(load_catalog(), extra_paths=manifest_dirs)
     projects = list(cat.get("projects", []))
     if scope:
         s_low = scope.lower()
@@ -174,16 +176,18 @@ def run_catalog(
     if framework:
         f_low = framework.lower()
         projects = [p for p in projects if any(f_low in fw.lower() for fw in p.get("frameworks", []))]
+    n_manifests = len(cat.get("manifests_loaded", []))
     return AgentResponse(
         command="catalog",
         backend=backend.name,
         status="ok",
         exit_code=EXIT_OK,
         elapsed_ms=timer.elapsed_ms,
-        summary=f"{len(projects)} verified MTT S5000 ecosystem repo(s) matched.",
+        summary=f"{len(projects)} verified MTT S5000 ecosystem repo(s) matched ({n_manifests} live cngpu.yaml manifest(s) loaded).",
         facts={
             "card": cat.get("card"),
             "portal": cat.get("portal"),
+            "manifests_loaded": cat.get("manifests_loaded", []),
             "projects": projects,
             "upstream": cat.get("upstream", []),
         },
@@ -213,7 +217,10 @@ def format_kb_human(resp: AgentResponse) -> str:
             lines.append(f"  - {e['id']:<16} {e['title']} ({e['source_repo']})")
     elif "projects" in f:
         for p in f["projects"]:
-            lines.append(f"  - {p['name']:<16} {p['repo']}")
+            tag = f"[{p.get('source', 'builtin')}, {'installed' if p.get('installed') else 'not-installed'}]"
+            lines.append(f"  - {p['name']:<16} {tag} {p['repo']}")
             lines.append(f"      {p['summary']}")
             lines.append(f"      Frameworks: {', '.join(p.get('frameworks', []))}")
+            if p.get("unlocks_commands"):
+                lines.append(f"      Unlocks   : {'; '.join(p['unlocks_commands'])}")
     return "\n".join(lines)

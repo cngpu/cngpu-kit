@@ -47,10 +47,19 @@ class HardwareBackend(ABC):
     def list_gpus(self) -> list[GPUInfo]:
         """Return live per-GPU status (index, VRAM, util, PIDs)."""
 
+    def query_vram_used_mib(self) -> dict[int, int]:
+        """Lightweight per-GPU memory_used_mib poll (default delegates to list_gpus)."""
+        return {g.index: g.memory_used_mib for g in self.list_gpus()}
+
     @abstractmethod
     def hardware_invariants(self) -> dict[str, Any]:
         """Return empirically verified silicon constants and runtime limits."""
 
     @abstractmethod
-    def collect_doctor_facts(self, quick: bool = False) -> tuple[dict[str, Any], list[dict[str, Any]], list[str]]:
+    def collect_doctor_facts(
+        self,
+        quick: bool = False,
+        *,
+        require_gpu: bool = False,
+    ) -> tuple[dict[str, Any], list[dict[str, Any]], list[str]]:
         """Return (facts, anomalies, next_actions) for `cngpu doctor`."""
