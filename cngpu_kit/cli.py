@@ -10,6 +10,7 @@ from . import __version__
 from .backends import get_backend
 from .commands.bench_ab import format_bench_ab_human, run_bench_ab
 from .commands.doctor import format_doctor_human, run_doctor
+from .commands.fix import format_fix_human, run_fix_apply, run_fix_show, run_fix_verify
 from .commands.inspect_elf import format_inspect_elf_human, run_inspect_elf
 from .commands.kb import (
     format_kb_human,
@@ -27,6 +28,7 @@ from .commands.opt import (
 )
 from .commands.profile import format_profile_human, run_profile
 from .commands.run import DEFAULT_LEASE_DIR, format_run_human, run_command_leased
+from .commands.selftest import format_selftest_human, run_selftest
 from .commands.verify_media import format_verify_media_human, run_verify_media
 from .schema import EXIT_ERROR, AgentResponse, truncate_text
 
@@ -177,6 +179,37 @@ def build_parser() -> argparse.ArgumentParser:
     p_vm.add_argument("--allow-non-yuv420p", action="store_true", help="Do not warn on non-yuv420p MP4 pixel formats")
     p_vm.add_argument("--json", action="store_true", dest="as_json", default=argparse.SUPPRESS, help="Emit structured JSON envelope")
 
+    # 10. selftest (executable errata version matrix)
+    p_st = sub.add_parser("selftest", help="Run executable errata probes and emit a 4-state SDK version matrix")
+    p_st.add_argument("--suite", action="append", default=None, help="Filter suite (static|mcc|runtime|all, repeatable)")
+    p_st.add_argument("--id", action="append", dest="kb_ids", default=None, help="Run specific errata ID(s) (repeatable)")
+    p_st.add_argument("--out", type=Path, default=None, help="Save baseline version matrix JSON snapshot to file")
+    p_st.add_argument("--diff", type=Path, default=None, help="Compare current matrix against a baseline JSON snapshot")
+    p_st.add_argument("--fail-on-regression", action="store_true", help="Exit 3 if any errata regressed (absent -> present)")
+    p_st.add_argument("--json", action="store_true", dest="as_json", default=argparse.SUPPRESS, help="Emit structured JSON envelope")
+
+    # 11. fix (executable remediation)
+    p_fix = sub.add_parser("fix", help="Show, apply, or verify executable errata fixes (env, build flags, patches)")
+    p_fix.add_argument("--json", action="store_true", dest="as_json", default=argparse.SUPPRESS, help="Emit structured JSON envelope")
+    fix_sub = p_fix.add_subparsers(dest="fix_cmd", required=True)
+
+    p_fs = fix_sub.add_parser("show", help="Show executable env vars, build flags, and patches for a KB ID")
+    p_fs.add_argument("kb_id", help="KB ID (e.g. S5000-MCC-004)")
+    p_fs.add_argument("--json", action="store_true", dest="as_json", default=argparse.SUPPRESS, help="Emit structured JSON envelope")
+
+    p_fa = fix_sub.add_parser("apply", help="Apply a KB fix (inject env/flags around a command, or apply git patch)")
+    p_fa.add_argument("kb_id", help="KB ID (e.g. S5000-LLM-001)")
+    p_fa.add_argument("--patch-target", type=Path, default=None, help="Optional git repo path to apply/check patch against")
+    p_fa.add_argument("--dry-run", action="store_true", help="Preview env/command or run git apply --check only")
+    p_fa.add_argument("--timeout", type=float, default=300.0, help="Command timeout in seconds (default: 300)")
+    p_fa.add_argument("--json", action="store_true", dest="as_json", default=argparse.SUPPRESS, help="Emit structured JSON envelope")
+    p_fa.add_argument("cmd", nargs="*", metavar="-- CMD [ARGS...]")
+
+    p_fv = fix_sub.add_parser("verify", help="Run the errata probe with its fix applied and verify verdict flips to absent")
+    p_fv.add_argument("kb_id", help="KB ID (e.g. S5000-MCC-001)")
+    p_fv.add_argument("--skip-before", action="store_true", help="Skip baseline pre-check and only run with fix applied")
+    p_fv.add_argument("--json", action="store_true", dest="as_json", default=argparse.SUPPRESS, help="Emit structured JSON envelope")
+
     return parser
 
 
@@ -324,12 +357,56 @@ def _dispatch(args: argparse.Namespace, *, as_json: bool, compact: bool) -> int:
         )
         return _emit(resp, as_json=as_json, compact=compact, human_fn=format_verify_media_human)
 
+    if args.command == "selftest":
+        resp = run_selftest(
+            backend,
+            suites=args.suite,
+            kb_ids=args.kb_ids,
+            out_path=args.out,
+            diff_path=args.diff,
+            fail_on_regression=args.fail_on_regression,
+        )
+        return _emit(resp, as_json=as_json, compact=compact, human_fn=format_selftest_human)
+
+    if args.command == "fix":
+        if args.fix_cmd == "show":
+            resp = run_fix_show(backend, args.kb_id)
+        elif args.fix_cmd == "apply":
+            cmd = list(args.cmd)
+            if cmd and cmd[0] == "--":
+                cmd = cmd[1:]
+            resp = run_fix_apply(
+                backend,
+                args.kb_id,
+                cmd,
+                patch_target=args.patch_target,
+                dry_run=args.dry_run,
+                timeout_s=args.timeout,
+            )
+        else:
+            resp = run_fix_verify(backend, args.kb_id, skip_before=args.skip_before)
+        return _emit(resp, as_json=as_json, compact=compact, human_fn=format_fix_human)
+
     return EXIT_ERROR
 
 
 def main(argv: list[str] | None = None) -> int:
+    raw_argv = list(sys.argv[1:] if argv is None else argv)
+    passthrough: list[str] | None = None
+    if "--" in raw_argv:
+        idx = raw_argv.index("--")
+        passthrough = raw_argv[idx + 1 :]
+        raw_argv = raw_argv[:idx]
+
     parser = build_parser()
-    args = parser.parse_args(argv)
+    args = parser.parse_args(raw_argv)
+    if passthrough is not None:
+        if args.command == "run":
+            args.cmd = passthrough
+        elif args.command == "profile":
+            args.script = passthrough
+        elif args.command == "fix" and getattr(args, "fix_cmd", None) == "apply":
+            args.cmd = passthrough
     as_json = bool(getattr(args, "as_json", False))
     compact = bool(getattr(args, "compact", False))
     try:

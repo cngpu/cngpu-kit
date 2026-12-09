@@ -587,5 +587,82 @@ class TestIntegrationAndHardening(unittest.TestCase):
             self.assertIn("jit_cache", facts)
 
 
+class TestSelftestAndFix(unittest.TestCase):
+    def test_errata_probe_and_apply_schema(self) -> None:
+        from cngpu_kit.probes import list_registered_probes
+
+        registered = set(list_registered_probes())
+        entries = load_errata()
+        self.assertEqual(len(entries), 21)
+        exec_count = 0
+        for e in entries:
+            self.assertIn("probe", e)
+            self.assertIn("apply", e)
+            self.assertIn(e["probe"]["kind"], ("static", "micro", "none"))
+            if e["probe"]["kind"] != "none":
+                exec_count += 1
+                self.assertIn(e["probe"]["impl"], registered)
+        self.assertGreaterEqual(exec_count, 10)
+
+    def test_selftest_four_state_and_diff_regression(self) -> None:
+        from cngpu_kit.commands.selftest import diff_selftest_matrices
+
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            rc = main(["selftest", "--suite", "static", "--json"])
+        self.assertEqual(rc, EXIT_OK)
+        data = json.loads(buf.getvalue())
+        self.assertIn("environment", data["facts"])
+        self.assertIn("counts", data["facts"])
+        for row in data["facts"]["results"]:
+            self.assertIn(row["verdict"], ("present", "absent", "skipped", "inconclusive"))
+
+        # Verify skipped is NEVER folded into absent and diff detects fixed & regressed
+        base = {
+            "environment": {"driver_version": "5.2.0-server"},
+            "results": [
+                {"kb_id": "S5000-MCC-006", "verdict": "present"},
+                {"kb_id": "S5000-LLM-004", "verdict": "absent"},
+                {"kb_id": "S5000-SIM-001", "verdict": "skipped"},
+            ],
+        }
+        curr = {
+            "environment": {"driver_version": "5.3.0-server"},
+            "results": [
+                {"kb_id": "S5000-MCC-006", "verdict": "absent"},
+                {"kb_id": "S5000-LLM-004", "verdict": "present"},
+                {"kb_id": "S5000-SIM-001", "verdict": "skipped"},
+            ],
+        }
+        diff = diff_selftest_matrices(base, curr)
+        self.assertEqual(diff["fixed"], ["S5000-MCC-006"])
+        self.assertEqual(diff["regressed"], ["S5000-LLM-004"])
+        self.assertIn("driver_version", diff["environment_diff"])
+
+    def test_fix_show_and_apply_passthrough(self) -> None:
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            rc = main(["fix", "show", "S5000-MCC-006", "--json"])
+        self.assertEqual(rc, EXIT_OK)
+        d = json.loads(buf.getvalue())
+        self.assertIn("-simplifycfg-hoist-common=false", " ".join(d["facts"]["build_flags"]))
+
+        buf2 = io.StringIO()
+        with redirect_stdout(buf2):
+            rc2 = main(["fix", "apply", "S5000-SIM-003", "--json", "--", sys.executable, "-c", "import os; print(os.environ.get('MUJOCO_GL'))"])
+        self.assertEqual(rc2, EXIT_OK)
+        d2 = json.loads(buf2.getvalue())
+        self.assertEqual(d2["facts"]["stdout_tail"].strip(), "disable")
+
+    def test_archived_s5000_baseline_snapshot_valid(self) -> None:
+        snap_path = Path(__file__).resolve().parent.parent / "baselines" / "s5000-musa520-2026-12.json"
+        self.assertTrue(snap_path.is_file())
+        snap = json.loads(snap_path.read_text(encoding="utf-8"))
+        self.assertEqual(snap["schema_version"], "cngpu-selftest/v1")
+        self.assertEqual(snap["environment"]["driver_version"], "5.2.0-server")
+        self.assertEqual(len(snap["results"]), 21)
+        self.assertGreaterEqual(snap["counts"]["present"], 8)
+
+
 if __name__ == "__main__":
     unittest.main()

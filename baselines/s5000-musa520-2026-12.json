@@ -1,0 +1,439 @@
+{
+  "schema_version": "cngpu-selftest/v1",
+  "backend": "musa_s5000",
+  "environment": {
+    "timestamp_utc": "2026-12-09T19:51:20Z",
+    "hostname": "s5000-8gpu-node",
+    "kernel": "5.15.0-105-generic",
+    "os": "Linux-5.15.0-105-generic-x86_64-with-glibc2.35",
+    "python": "3.10.12",
+    "gpu_model": "MTT S5000",
+    "gpu_arch": "mp_31",
+    "gpu_count": 8,
+    "driver_version": "5.2.0-server",
+    "mtgpu_srcversion": "64FE6927D4B6BBC62CCFB40",
+    "mthreads_gmi_version": "mthreads-gmi version : 2.4.2",
+    "musa_sdk_version": {
+      "musa_toolkits": {
+        "version": "5.2.0",
+        "git branch": "release_musa_5.2.0",
+        "git tag": "20260602_master",
+        "commit id": "8c44cbed02a79be2066f1f62bdca039177f71d51",
+        "commit date": "2026-06-02 16:29:39 +0800"
+      },
+      "mcc": {
+        "version": "5.2.0",
+        "git branch": "release_musa_5.2.0",
+        "git tag": "20260630_release_musa_5.2.0",
+        "commit id": "8a8cb2971e3084fc442baeacb7447e3d73263dc8",
+        "commit date": "2026-06-24 13:18:30 +0800"
+      },
+      "mtjpeg": {
+        "version": "1.0.5",
+        "git branch": "release_musa_5.2.0",
+        "git tag": "No tag",
+        "commit id": "a9067e05bc481d7c5537fb0aacc37741debe043b",
+        "commit date": "2026-06-06 13:07:55 +0800"
+      },
+      "mualg": {
+        "version": "1.17.2",
+        "git branch": "release_musa_5.2.0",
+        "git tag": "No tag",
+        "commit id": "64ddc804d6f4392fb1527f253c1b5cb27da9a97f",
+        "commit date": "2026-06-09 10:56:22 +0800"
+      },
+      "mublasLt": {
+        "version": "1.13.0",
+        "build archs": "22,31",
+        "git branch": "release_musa_5.2.0",
+        "git tag": "20260630_release_musa_5.2.0",
+        "commit id": "05024b470c2b8965214b39f74f26c4628b2476f7",
+        "commit date": "2026-06-12 17:38:48 +0800"
+      },
+      "mublas": {
+        "version": "1.13.0",
+        "build archs": "22,31",
+        "git branch": "release_musa_5.2.0",
+        "git tag": "No tag",
+        "commit id": "55b7d8679a6569259ad8c578106dc7334b1d44e8",
+        "commit date": "2026-08-08 15:04:51 +0800"
+      },
+      "mufft": {
+        "version": "1.12.0",
+        "build archs": "22;31",
+        "git branch": "release_musa_5.2.0",
+        "git tag": "20260430_develop",
+        "commit id": "4b628d8d0c8c2567fcf58fe3e69257a480d265b5",
+        "commit date": "2026-04-30 10:51:14 +0800"
+      },
+      "mupp": {
+        "version": "1.13.0",
+        "build archs": "22;31",
+        "git branch": "release_musa_5.2.0",
+        "git tag": "20260630_release_musa_5.2.0",
+        "commit id": "a6ec2ec756c6c056b136d3e697d1fff69c425e5b",
+        "commit date": "2026-06-12 17:23:18 +0800"
+      },
+      "MUPTI": {
+        "version": "1.3.0",
+        "git branch": "release_musa_5.2.0",
+        "git tag": "No tag",
+        "commit id": "5323b0b50e2cce79f3f78329a8d4f2a6e11f92bb",
+        "commit date": "2026-07-31 14:02:24 +0800"
+      },
+      "murand": {
+        "version": "1.3.0",
+        "build archs": "22;31",
+        "git branch": "release_musa_5.2.0",
+        "git tag": "20260325_develop",
+        "commit id": "fb83ce7572d6377862849d9b8a932a93684bb363",
+        "commit date": "2026-03-24 19:22:09 +0800"
+      },
+      "musa_runtime": {
+        "version": "5.2.0",
+        "git branch": "release_musa_5.2.0",
+        "git tag": "No tag",
+        "commit id": "c92b4e82ce65993b9b996b20eb33b1ffd3185dbd",
+        "commit date": "2026-06-25 10:33:44 +0800"
+      },
+      "musify": {
+        "version": "1.3.0",
+        "git branch": "release_musa_5.2.0",
+        "git tag": "20260612_master",
+        "commit id": "4cf23971a3d075d8c45602bbd240b02881685cf5",
+        "commit date": "2026-06-12 10:11:24 +0800"
+      },
+      "musolver": {
+        "version": "1.6.0",
+        "build archs": "22,31",
+        "git branch": "release_musa_5.2.0",
+        "git tag": "20260528_develop",
+        "commit id": "7841b55db3cf9e2fb2a4d2a79637de860d36b704",
+        "commit date": "2026-05-28 16:13:03 +0800"
+      },
+      "musparse": {
+        "version": "1.7.0",
+        "build archs": "22,31",
+        "git branch": "release_musa_5.2.0",
+        "git tag": "No tag",
+        "commit id": "c8d3a3543c00ecb3677e823000df847665f65b1b",
+        "commit date": "2026-07-06 09:53:15 +0800"
+      },
+      "muthrust": {
+        "version": "1.17.2",
+        "git branch": "release_musa_5.2.0",
+        "git tag": "No tag",
+        "commit id": "b106727500b47661cf611e4a7b1a1cd8a8a5ac0d",
+        "commit date": "2026-06-30 21:27:28 +0800"
+      }
+    },
+    "mcc_version": "clang version 14.0.0 (git@sh-code.mthreads.com:sw/mtcc.git 8a8cb2971e3084fc442baeacb7447e3d73263dc8)",
+    "packages": {
+      "torch": "2.11.0.post2",
+      "torch_musa": "2.11.0.post2",
+      "vllm": "0.24.1.dev0+g5f6c8161f.d20260915.empty",
+      "vllm_musa": "0.1.24",
+      "sglang": "0.0.0.dev12939+gcf872e688.d20260805",
+      "warp_lang": null,
+      "s5000_infer_opt": "0.3.0"
+    }
+  },
+  "counts": {
+    "present": 9,
+    "absent": 0,
+    "skipped": 11,
+    "inconclusive": 1
+  },
+  "results": [
+    {
+      "kb_id": "S5000-ABI-001",
+      "suite": "static",
+      "kind": "static",
+      "verdict": "present",
+      "elapsed_ms": 4047.86,
+      "detail": "An import failed with libmusart.so.4.",
+      "evidence": {
+        "modules": {
+          "deep_ep": "libmusart.so.4",
+          "mooncake.engine": "libmusart.so.4"
+        }
+      },
+      "title": "Pre-installed deep_ep / mooncake links legacy libmusart.so.4",
+      "source_repo": "cngpu/s5000-infra",
+      "verified_by": "local-hw"
+    },
+    {
+      "kb_id": "S5000-LLM-001",
+      "suite": "static",
+      "kind": "static",
+      "verdict": "present",
+      "elapsed_ms": 5.79,
+      "detail": "No graph-cap protection found.",
+      "evidence": {},
+      "title": "vLLM-MUSA >=37-layer models overflow ~1,900 live MUSA Graph cap",
+      "source_repo": "cngpu/s5000-infra",
+      "verified_by": "local-hw"
+    },
+    {
+      "kb_id": "S5000-LLM-002",
+      "suite": "static",
+      "kind": "static",
+      "verdict": "present",
+      "elapsed_ms": 11.0,
+      "detail": "No propagation of meta[\"val\"] found.",
+      "evidence": {
+        "path": "/opt/vllm-musa-runtime/vllm_musa/_inductor/musa_allreduce_rms_fusion.py"
+      },
+      "title": "vLLM-MUSA fuse_allreduce_rms crashes with InductorError: KeyError: 'val'",
+      "source_repo": "cngpu/s5000-infra",
+      "verified_by": "local-hw"
+    },
+    {
+      "kb_id": "S5000-LLM-003",
+      "suite": "none",
+      "kind": "none",
+      "verdict": "skipped",
+      "elapsed_ms": 0.0,
+      "detail": "Requires full vLLM MoE kernel profiling; use `cngpu profile`",
+      "evidence": {},
+      "title": "Unfused SwiGLU / RMSNorm FP8 block quantization & tanh cancellation bug",
+      "source_repo": "cngpu/s5000-infra",
+      "verified_by": "local-hw"
+    },
+    {
+      "kb_id": "S5000-LLM-004",
+      "suite": "runtime",
+      "kind": "micro",
+      "verdict": "present",
+      "elapsed_ms": 369.15,
+      "detail": "muIpcGetMemHandle on base+1MiB reopened at base+0 (read 0x11111111 instead of 0x22222222).",
+      "evidence": {
+        "child_rc": 0,
+        "child_stdout": "child_val=0x11111111",
+        "child_stderr": ""
+      },
+      "title": "MUSA 5.2 IPC sub-slice handle drops CachingAllocator offset (silent corruption)",
+      "source_repo": "cngpu/s5000-infra",
+      "verified_by": "local-hw"
+    },
+    {
+      "kb_id": "S5000-LLM-005",
+      "suite": "runtime",
+      "kind": "micro",
+      "verdict": "present",
+      "elapsed_ms": 220.61,
+      "detail": "Recycled muMemCreate page contained non-zero dirty data (gran=2097152 dirty=1021 sentinel=0).",
+      "evidence": {
+        "rc": 0,
+        "stdout": "gran=2097152 dirty=1021 sentinel=0",
+        "stderr": ""
+      },
+      "title": "muMemCreate recycled VMM pages contain non-zero dirty data after RL sleep wake",
+      "source_repo": "cngpu/s5000-infra",
+      "verified_by": "local-hw"
+    },
+    {
+      "kb_id": "S5000-COMM-001",
+      "suite": "none",
+      "kind": "none",
+      "verdict": "skipped",
+      "elapsed_ms": 0.0,
+      "detail": "Multi-GPU MCCL+GEMM overlap benchmark; run s5000-infra/microbench/03_overlap_feasibility.py",
+      "evidence": {},
+      "title": "Negative intra-node compute-comm overlap (-96% to -193%) & slow PyTorch P2P copy_",
+      "source_repo": "cngpu/s5000-infra, Hsch22/commx_musa",
+      "verified_by": "local-hw"
+    },
+    {
+      "kb_id": "S5000-COMM-002",
+      "suite": "static",
+      "kind": "static",
+      "verdict": "inconclusive",
+      "elapsed_ms": 1.64,
+      "detail": "Peer memory is loaded, but reliable module insertion timestamps are unavailable.",
+      "evidence": {},
+      "title": "Never probe /sys/kernel/mm/memory_peers/mt_peermem/* directly on S5000",
+      "source_repo": "Hsch22/commx_musa",
+      "verified_by": "upstream-reported"
+    },
+    {
+      "kb_id": "S5000-COMM-003",
+      "suite": "none",
+      "kind": "none",
+      "verdict": "skipped",
+      "elapsed_ms": 0.0,
+      "detail": "Intermittent 4-stream prefill mudnnNonzero deadlock did not reproduce in a 12s synthetic loop; kept honest as probe: none (use `cngpu fix apply S5000-COMM-003` for MUSA_USERQ=0)",
+      "evidence": {},
+      "title": "MUSA_USERQ=1 multi-stream mudnnNonzero deadlock & queue-ahead hang",
+      "source_repo": "Hsch22/deepinfer_musa, Hsch22/commx_musa",
+      "verified_by": "upstream-reported"
+    },
+    {
+      "kb_id": "S5000-FP4-001",
+      "suite": "none",
+      "kind": "none",
+      "verdict": "skipped",
+      "elapsed_ms": 0.0,
+      "detail": "Requires deepinfer_musa FP4xFP8 MUBIN runtime",
+      "evidence": {},
+      "title": "MP31 TCE MXFP4 E8M0 scale window [122, 133] & FP8 0x7F NaN clamp",
+      "source_repo": "Hsch22/deepinfer_musa",
+      "verified_by": "upstream-reported"
+    },
+    {
+      "kb_id": "S5000-SPEC-001",
+      "suite": "none",
+      "kind": "none",
+      "verdict": "skipped",
+      "elapsed_ms": 0.0,
+      "detail": "Multi-node 16-GPU Ergo 1.1T / specserve_musa workload",
+      "evidence": {},
+      "title": "AOT AllReduce SLC NaN defect, pure BF16 MoE routing drift, and 1M-ctx RoPE drift",
+      "source_repo": "Hsch22/specserve_musa",
+      "verified_by": "upstream-reported"
+    },
+    {
+      "kb_id": "S5000-MCC-001",
+      "suite": "none",
+      "kind": "none",
+      "verdict": "skipped",
+      "elapsed_ms": 0.0,
+      "detail": "Complex multi-path i1 return miscompilation did not trigger in a <40-line synthetic kernel; use `cngpu inspect-elf --strict` to statically catch NONINLINED_BOOL_* on real .mubin outputs",
+      "evidence": {},
+      "title": "mcc 5.2.0 miscompiles non-inlined device functions returning or taking bool (i1)",
+      "source_repo": "Hsch22/cycles_musa, cngpu/s5000-sim-lab",
+      "verified_by": "local-hw"
+    },
+    {
+      "kb_id": "S5000-MCC-002",
+      "suite": "mcc",
+      "kind": "micro",
+      "verdict": "present",
+      "elapsed_ms": 8816.39,
+      "detail": "Trailing pointer ABI fault/mismatch: rc=124, ``.",
+      "evidence": {
+        "stage": "run",
+        "compile_ms": 739.0,
+        "run_ms": 8058.8,
+        "rc": 124,
+        "timed_out": true,
+        "stdout": "",
+        "stderr": "",
+        "flags": []
+      },
+      "title": "mcc 5.2.0 Error 700/716 from non-inlined trailing 64-bit pointer args",
+      "source_repo": "Hsch22/cycles_musa, cngpu/s5000-sim-lab",
+      "verified_by": "local-hw"
+    },
+    {
+      "kb_id": "S5000-MCC-003",
+      "suite": "none",
+      "kind": "none",
+      "verdict": "skipped",
+      "elapsed_ms": 0.0,
+      "detail": "Requires complex kernel saturating temp_regs=240 with >0 B private spill; use `cngpu inspect-elf --strict` to detect REG240_SPILL_FAULT on compiled binaries",
+      "evidence": {},
+      "title": "mp_31 Error 700 when temp_regs >= 240 combined with private spill (and never use -mtgpu-maxregcnt)",
+      "source_repo": "Hsch22/cycles_musa, cngpu/s5000-sim-lab",
+      "verified_by": "local-hw"
+    },
+    {
+      "kb_id": "S5000-MCC-004",
+      "suite": "none",
+      "kind": "none",
+      "verdict": "skipped",
+      "elapsed_ms": 0.0,
+      "detail": "SROAPass explosion requires Warp-scale nested struct allocas (e.g. mujoco_warp collision_flex / ccd_kernel); use `cngpu fix show S5000-MCC-004` for build flags",
+      "evidence": {},
+      "title": "MUSA 5.2 mtgpu-early-inline-all causes infinite SROAPass compile hang (collision_flex) & 15x slow JIT",
+      "source_repo": "cngpu/s5000-sim-lab",
+      "verified_by": "local-hw"
+    },
+    {
+      "kb_id": "S5000-MCC-005",
+      "suite": "none",
+      "kind": "none",
+      "verdict": "skipped",
+      "elapsed_ms": 0.0,
+      "detail": "Performance optimization pattern (use `cngpu inspect-elf` to check private_memory_size on your own kernels)",
+      "evidence": {},
+      "title": "Transposed SMEM BVH stack (priv=0 B) + 64B L2-resident nodes for 5x–25x raycast speedup",
+      "source_repo": "Hsch22/cycles_musa, cngpu/s5000-sim-lab",
+      "verified_by": "local-hw"
+    },
+    {
+      "kb_id": "S5000-MCC-006",
+      "suite": "mcc",
+      "kind": "micro",
+      "verdict": "present",
+      "elapsed_ms": 833.6,
+      "detail": "SimplifyCFG hoisted __activemask() above divergent branch: got `rc=0 lo=0xffffffff hi=0xffffffff`, expected `rc=0 lo=0x0000ffff hi=0xffff0000`.",
+      "evidence": {
+        "stage": "run",
+        "compile_ms": 710.6,
+        "run_ms": 104.0,
+        "rc": 0,
+        "timed_out": false,
+        "stdout": "rc=0 lo=0xffffffff hi=0xffffffff",
+        "stderr": "",
+        "flags": []
+      },
+      "title": "LLVM 14 SimplifyCFG hoists vote.activemask() causing divergent warp hang",
+      "source_repo": "Hsch22/cycles_musa, cngpu/s5000-sim-lab",
+      "verified_by": "local-hw"
+    },
+    {
+      "kb_id": "S5000-TEX-001",
+      "suite": "static",
+      "kind": "static",
+      "verdict": "present",
+      "elapsed_ms": 30.07,
+      "detail": "Measured maximum texture2D linear pitch.",
+      "evidence": {
+        "max_texture2d_linear_pitch": 65408
+      },
+      "title": "MTT S5000 2D linear texture pitch hardware cap is 65,408 bytes (4K EXR HDRI fails)",
+      "source_repo": "Hsch22/cycles_musa",
+      "verified_by": "local-hw"
+    },
+    {
+      "kb_id": "S5000-SIM-001",
+      "suite": "runtime",
+      "kind": "micro",
+      "verdict": "skipped",
+      "elapsed_ms": 18.46,
+      "detail": "warp or GPU unavailable in current Python.",
+      "evidence": {},
+      "title": "Warp MUSA mempool causes ~35 MB/iter long-run growth; disabling it adds +39.5% FPS",
+      "source_repo": "cngpu/s5000-sim-lab",
+      "verified_by": "local-hw"
+    },
+    {
+      "kb_id": "S5000-SIM-002",
+      "suite": "none",
+      "kind": "none",
+      "verdict": "skipped",
+      "elapsed_ms": 0.0,
+      "detail": "Multi-GPU rsl_rl/mjlab launcher topology recipe",
+      "evidence": {},
+      "title": "Multi-GPU rsl_rl rank-0 cross-GPU context leak & slow large MUSA Graph physics replay",
+      "source_repo": "cngpu/s5000-sim-lab",
+      "verified_by": "local-hw"
+    },
+    {
+      "kb_id": "S5000-SIM-003",
+      "suite": "static",
+      "kind": "static",
+      "verdict": "present",
+      "elapsed_ms": 19.12,
+      "detail": "Checked MUSA EGL/Vulkan ICDs and MUJOCO_GL.",
+      "evidence": {
+        "icd_files": [],
+        "mujoco_gl_disabled": false
+      },
+      "title": "MUSA 5.2.0-server ships without EGL/Vulkan ICD (MuJoCo EGL Renderer fails)",
+      "source_repo": "cngpu/s5000-sim-lab",
+      "verified_by": "local-hw"
+    }
+  ]
+}

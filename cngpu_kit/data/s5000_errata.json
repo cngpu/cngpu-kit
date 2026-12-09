@@ -1,5 +1,5 @@
 {
-  "schema_version": "cngpu-kb/v1",
+  "schema_version": "cngpu-kb/v2",
   "hardware": "Moore Threads MTT S5000 (PH100, mp_31, 80 GiB, MUSA 5.2+)",
   "entries": [
     {
@@ -13,7 +13,22 @@
       "fix": "Rebuild MT-DeepEP / Mooncake against libmusart.so.5 using cngpu/s5000-infra patches/0003 and patches/0005, then run with S5000_OPT_ENABLE=1.",
       "evidence": "Verified on 8x MTT S5000: rebuilt MT-DeepEP passes 40/40 official tests; Mooncake IPC hits 29.1/37.6 GB/s.",
       "source_repo": "cngpu/s5000-infra",
-      "verified_by": "local-hw"
+      "verified_by": "local-hw",
+      "probe": {
+        "kind": "static",
+        "suite": "static",
+        "impl": "static_abi_libmusart4",
+        "timeout_s": 15,
+        "positive_signal": "Importing deep_ep or mooncake.engine fails with missing libmusart.so.4"
+      },
+      "apply": {
+        "env": {"S5000_OPT_ENABLE": "1"},
+        "build_flags": [],
+        "patches": [
+          {"repo": "cngpu/s5000-infra", "path": "patches/0003-mt-deepep-musa52-build.patch", "target": "MT-DeepEP"},
+          {"repo": "cngpu/s5000-infra", "path": "patches/0005-mooncake-musa52-and-ipc.patch", "target": "Mooncake"}
+        ]
+      }
     },
     {
       "id": "S5000-LLM-001",
@@ -26,7 +41,26 @@
       "fix": "Set S5000_OPT_ENABLE=1 (cngpu/s5000-infra) to enforce FULL_DECODE_ONLY geometric bucketing with total graphs <= safe_cap (1,750–1,900).",
       "evidence": "8x S5000 Qwen3-30B-A3B-FP8: cold start 832.8s -> 77.6s (10.7x), capture 655s -> 20s (32.8x), BS=8 11.1 -> 327.3 tok/s (29.5x).",
       "source_repo": "cngpu/s5000-infra",
-      "verified_by": "local-hw"
+      "verified_by": "local-hw",
+      "probe": {
+        "kind": "static",
+        "suite": "static",
+        "impl": "static_vllm_graph_cap",
+        "timeout_s": 10,
+        "positive_signal": "Installed vllm_musa lacks automatic MUSA graph-cap budgeting and S5000_OPT_ENABLE!=1"
+      },
+      "apply": {
+        "env": {
+          "S5000_OPT_ENABLE": "1",
+          "VLLM_MUSA_AUTO_GRAPH_BUDGET": "1",
+          "VLLM_MUSA_PREFER_FULL_DECODE_ONLY": "1",
+          "VLLM_MUSA_GRAPH_CAP": "1750"
+        },
+        "build_flags": [],
+        "patches": [
+          {"repo": "cngpu/s5000-infra", "path": "patches/0002-musa-auto-graph-cap-budget.patch", "target": "vllm_musa"}
+        ]
+      }
     },
     {
       "id": "S5000-LLM-002",
@@ -39,7 +73,21 @@
       "fix": "Apply cngpu/s5000-infra patches/0001 or enable S5000_OPT_ENABLE=1 runtime guard.",
       "evidence": "48-layer Qwen3-30B-A3B-FP8 fuses cleanly with +2.1% to +3.3% steady decode gain.",
       "source_repo": "cngpu/s5000-infra",
-      "verified_by": "local-hw"
+      "verified_by": "local-hw",
+      "probe": {
+        "kind": "static",
+        "suite": "static",
+        "impl": "static_vllm_ar_rms_meta_val",
+        "timeout_s": 10,
+        "positive_signal": "Installed vllm_musa/_inductor/musa_allreduce_rms_fusion.py creates fused node without copying meta['val']"
+      },
+      "apply": {
+        "env": {"S5000_OPT_ENABLE": "1"},
+        "build_flags": [],
+        "patches": [
+          {"repo": "cngpu/s5000-infra", "path": "patches/0001-fix-musa-allreduce-rms-fusion-meta-val.patch", "target": "vllm_musa"}
+        ]
+      }
     },
     {
       "id": "S5000-LLM-003",
@@ -52,7 +100,19 @@
       "fix": "Use cngpu/s5000-infra bit-exact mp_31 kernels compiled without -ffast-math using (g*u)/(1+expf(-g)) and 2D power-of-2 tiling (S5000_OPT_ENABLE=1).",
       "evidence": "0/42.5M FP8 byte diffs on 8x S5000 48L forward, 28.1x kernel speedup, +3.5% to +13.3% 8-GPU E2E decode gain.",
       "source_repo": "cngpu/s5000-infra",
-      "verified_by": "local-hw"
+      "verified_by": "local-hw",
+      "probe": {
+        "kind": "none",
+        "suite": "none",
+        "impl": null,
+        "timeout_s": 0,
+        "positive_signal": "Requires full vLLM MoE kernel profiling; use `cngpu profile`"
+      },
+      "apply": {
+        "env": {"S5000_OPT_ENABLE": "1"},
+        "build_flags": [],
+        "patches": []
+      }
     },
     {
       "id": "S5000-LLM-004",
@@ -65,7 +125,21 @@
       "fix": "Resolve (base_ptr, base_offset) via muMemGetAddressRange_v2, deduplicate by base block, and invalidate stale handles with an atomic epoch (cngpu/s5000-infra patches/0005 or commx_musa commx_validate_device_ptr).",
       "evidence": "0 byte diffs across 64x64 KiB batched IPC (6.0x–6.4x speedup) and 29.1/37.6 GB/s at 32 MiB.",
       "source_repo": "cngpu/s5000-infra",
-      "verified_by": "local-hw"
+      "verified_by": "local-hw",
+      "probe": {
+        "kind": "micro",
+        "suite": "runtime",
+        "impl": "micro_ipc_subslice_offset",
+        "timeout_s": 25,
+        "positive_signal": "muIpcGetMemHandle on base+offset reopens in child process at base+0 (offset silently dropped)"
+      },
+      "apply": {
+        "env": {"S5000_OPT_ENABLE": "1"},
+        "build_flags": [],
+        "patches": [
+          {"repo": "cngpu/s5000-infra", "path": "patches/0005-mooncake-musa52-and-ipc.patch", "target": "Mooncake"}
+        ]
+      }
     },
     {
       "id": "S5000-LLM-005",
@@ -78,7 +152,19 @@
       "fix": "Run musaMemsetAsync(0) (zero_async) on unbacked remapped VMM ranges on wake and set muMemSetAccess(PROT_READWRITE) for all peer GPUs (cngpu/s5000-infra kernels/musa_vmm).",
       "evidence": "TP=2 Qwen3-30B-A3B-FP8 L1/L2 sleep frees 98.6–98.8 GiB, wakes in 1.04s/370ms with 0 graph recaptures and 100% greedy token match.",
       "source_repo": "cngpu/s5000-infra",
-      "verified_by": "local-hw"
+      "verified_by": "local-hw",
+      "probe": {
+        "kind": "micro",
+        "suite": "runtime",
+        "impl": "micro_vmm_dirty_pages",
+        "timeout_s": 20,
+        "positive_signal": "Fresh muMemCreate physical page after release retains non-zero sentinel bytes from prior allocation"
+      },
+      "apply": {
+        "env": {"S5000_OPT_ENABLE": "1"},
+        "build_flags": [],
+        "patches": []
+      }
     },
     {
       "id": "S5000-COMM-001",
@@ -91,7 +177,19 @@
       "fix": "Never overlap uncapped mate/deep_gemm with MCCL. Use (a) PCIe Gen5 DMA (+89.4% overlap), (b) strictly SM-disjoint MT-DeepEP (16 SM) + Triton GEMM (40 SM) (+87.4%), or (c) commx_musa zero-MP hardware Copy Engine ACE/CE (97.9%–100% hiding).",
       "evidence": "Intra-node negative overlap & 35.6 GB/s P2P verified locally on 8x S5000 (s5000-infra); ACE/CE 97.9%–100% overlap reported in Hsch22/commx_musa.",
       "source_repo": "cngpu/s5000-infra, Hsch22/commx_musa",
-      "verified_by": "local-hw"
+      "verified_by": "local-hw",
+      "probe": {
+        "kind": "none",
+        "suite": "none",
+        "impl": null,
+        "timeout_s": 0,
+        "positive_signal": "Multi-GPU MCCL+GEMM overlap benchmark; run s5000-infra/microbench/03_overlap_feasibility.py"
+      },
+      "apply": {
+        "env": {"S5000_OPT_ENABLE": "1"},
+        "build_flags": [],
+        "patches": []
+      }
     },
     {
       "id": "S5000-COMM-002",
@@ -104,7 +202,19 @@
       "fix": "Check /proc/modules or dmesg for mt_peermem/mt_peer_mem (implemented automatically in `cngpu doctor` and Hsch22/commx_musa 12-Gate preflight).",
       "evidence": "Documented and enforced in Hsch22/commx_musa scripts/preflight_12gates.sh.",
       "source_repo": "Hsch22/commx_musa",
-      "verified_by": "upstream-reported"
+      "verified_by": "upstream-reported",
+      "probe": {
+        "kind": "static",
+        "suite": "static",
+        "impl": "static_peermem_boot_order",
+        "timeout_s": 5,
+        "positive_signal": "mt_peermem missing on IB/RoCE host or inserted before mtgpu in dmesg/kern.log (never reads sysfs memory_peers)"
+      },
+      "apply": {
+        "env": {},
+        "build_flags": [],
+        "patches": []
+      }
     },
     {
       "id": "S5000-COMM-003",
@@ -117,7 +227,19 @@
       "fix": "Use role-aware MUSA_USERQ=auto (0 on prefill, 1 on decode per deepinfer_musa) and bounded musaEvent credit pacing (credit_window=2 per commx_musa).",
       "evidence": "Eliminated prefill deadlocks on 476 GB DeepSeek-V4.1-Flash (deepinfer_musa) and 32-GPU Video DiT (commx_musa).",
       "source_repo": "Hsch22/deepinfer_musa, Hsch22/commx_musa",
-      "verified_by": "upstream-reported"
+      "verified_by": "upstream-reported",
+      "probe": {
+        "kind": "none",
+        "suite": "none",
+        "impl": null,
+        "timeout_s": 0,
+        "positive_signal": "Intermittent 4-stream prefill mudnnNonzero deadlock did not reproduce in a 12s synthetic loop; kept honest as probe: none (use `cngpu fix apply S5000-COMM-003` for MUSA_USERQ=0)"
+      },
+      "apply": {
+        "env": {"MUSA_USERQ": "0"},
+        "build_flags": [],
+        "patches": []
+      }
     },
     {
       "id": "S5000-FP4-001",
@@ -130,7 +252,19 @@
       "fix": "Use lossless row scale factorization (factor_e8m0_scales) into [122, 133] and clamp activations to 440/448 (Hsch22/deepinfer_musa).",
       "evidence": "cos=0.999018, 0.0 MUSA Graph diff, 2.91x–29.51x Decode MoE speedup on DeepSeek-V4.1-Flash (Hsch22/deepinfer_musa).",
       "source_repo": "Hsch22/deepinfer_musa",
-      "verified_by": "upstream-reported"
+      "verified_by": "upstream-reported",
+      "probe": {
+        "kind": "none",
+        "suite": "none",
+        "impl": null,
+        "timeout_s": 0,
+        "positive_signal": "Requires deepinfer_musa FP4xFP8 MUBIN runtime"
+      },
+      "apply": {
+        "env": {},
+        "build_flags": [],
+        "patches": []
+      }
     },
     {
       "id": "S5000-SPEC-001",
@@ -143,7 +277,19 @@
       "fix": "Use CommX v2.1 hierarchical AR, TCE WMMA Split-K FP32-accumulated routing (100% Top-8 match), and fused QK-Norm+FP64 RoPE (Hsch22/specserve_musa).",
       "evidence": "Reported on 16x S5000 Ergo 1.1T (64/64 concurrent stress tests, 0 NaN, Hsch22/specserve_musa).",
       "source_repo": "Hsch22/specserve_musa",
-      "verified_by": "upstream-reported"
+      "verified_by": "upstream-reported",
+      "probe": {
+        "kind": "none",
+        "suite": "none",
+        "impl": null,
+        "timeout_s": 0,
+        "positive_signal": "Multi-node 16-GPU Ergo 1.1T / specserve_musa workload"
+      },
+      "apply": {
+        "env": {},
+        "build_flags": [],
+        "patches": []
+      }
     },
     {
       "id": "S5000-MCC-001",
@@ -156,7 +302,21 @@
       "fix": "Force-inline device helpers (__forceinline__ / __attribute__((always_inline))) or change non-inlined bool returns/args to int. Verify with `cngpu inspect-elf --strict`.",
       "evidence": "Verified across Hsch22/cycles_musa (100.51 dB parity) and cngpu/s5000-sim-lab (0006 patch).",
       "source_repo": "Hsch22/cycles_musa, cngpu/s5000-sim-lab",
-      "verified_by": "local-hw"
+      "verified_by": "local-hw",
+      "probe": {
+        "kind": "none",
+        "suite": "none",
+        "impl": null,
+        "timeout_s": 0,
+        "positive_signal": "Complex multi-path i1 return miscompilation did not trigger in a <40-line synthetic kernel; use `cngpu inspect-elf --strict` to statically catch NONINLINED_BOOL_* on real .mubin outputs"
+      },
+      "apply": {
+        "env": {},
+        "build_flags": ["-DCNGPU_NOINLINE=__forceinline__"],
+        "patches": [
+          {"repo": "cngpu/s5000-sim-lab", "path": "sim_integration/patches/warp-musa/0006-Fix-MUSA-5.2-mp_31-ccd_kernel-Error-700-and-collisio.patch", "target": "warp-musa"}
+        ]
+      }
     },
     {
       "id": "S5000-MCC-002",
@@ -169,7 +329,19 @@
       "fix": "Force-inline helpers or pack kernel arguments into a single by-value constant-memory struct. Run `cngpu inspect-elf --strict` to verify 0 hazards.",
       "evidence": "Verified in Hsch22/cycles_musa and cngpu/s5000-sim-lab MusaBatchCamera (0 non-inlined helpers).",
       "source_repo": "Hsch22/cycles_musa, cngpu/s5000-sim-lab",
-      "verified_by": "local-hw"
+      "verified_by": "local-hw",
+      "probe": {
+        "kind": "micro",
+        "suite": "mcc",
+        "impl": "micro_mcc_trailing_ptr",
+        "timeout_s": 25,
+        "positive_signal": "Minimal __noinline__ __device__ helper with >8 arg slots + trailing pointer faults (Error 700/716) or corrupts output"
+      },
+      "apply": {
+        "env": {},
+        "build_flags": ["-DCNGPU_NOINLINE=__forceinline__"],
+        "patches": []
+      }
     },
     {
       "id": "S5000-MCC-003",
@@ -182,7 +354,21 @@
       "fix": "Use -mllvm -mtgpu-max-attr-reg=8 + structural spill reduction (transposed SMEM stack) + -mllvm -mtgpu-early-inline-all=false. NEVER use global -mtgpu-maxregcnt.",
       "evidence": "Fixed YAM ccd_kernel Error 700 (0/350 crashes, 15.1x faster JIT) and lifted Cycles BVH occupancy 4.17% -> 33.3%.",
       "source_repo": "Hsch22/cycles_musa, cngpu/s5000-sim-lab",
-      "verified_by": "local-hw"
+      "verified_by": "local-hw",
+      "probe": {
+        "kind": "none",
+        "suite": "none",
+        "impl": null,
+        "timeout_s": 0,
+        "positive_signal": "Requires complex kernel saturating temp_regs=240 with >0 B private spill; use `cngpu inspect-elf --strict` to detect REG240_SPILL_FAULT on compiled binaries"
+      },
+      "apply": {
+        "env": {},
+        "build_flags": ["-mllvm", "-mtgpu-max-attr-reg=8", "-mllvm", "-mtgpu-early-inline-all=false", "-mllvm", "-simplifycfg-hoist-common=false"],
+        "patches": [
+          {"repo": "cngpu/s5000-sim-lab", "path": "sim_integration/patches/warp-musa/0006-Fix-MUSA-5.2-mp_31-ccd_kernel-Error-700-and-collisio.patch", "target": "warp-musa"}
+        ]
+      }
     },
     {
       "id": "S5000-MCC-004",
@@ -195,7 +381,21 @@
       "fix": "Pass -mllvm -mtgpu-early-inline-all=false -mllvm -simplifycfg-hoist-common=false -mllvm -mtgpu-max-attr-reg=8 (and always_inline on Warp CUDA_CALLABLE). Clear WARP_CACHE_PATH after upgrading.",
       "evidence": "collision_flex compiles in 26.9s (multiflex.xml qpos err 1.65e-6); YAM ccd_kernel JIT drops 297.1s -> 19.7s (15.1x).",
       "source_repo": "cngpu/s5000-sim-lab",
-      "verified_by": "local-hw"
+      "verified_by": "local-hw",
+      "probe": {
+        "kind": "none",
+        "suite": "none",
+        "impl": null,
+        "timeout_s": 0,
+        "positive_signal": "SROAPass explosion requires Warp-scale nested struct allocas (e.g. mujoco_warp collision_flex / ccd_kernel); use `cngpu fix show S5000-MCC-004` for build flags"
+      },
+      "apply": {
+        "env": {},
+        "build_flags": ["-mllvm", "-mtgpu-early-inline-all=false", "-mllvm", "-simplifycfg-hoist-common=false", "-mllvm", "-mtgpu-max-attr-reg=8"],
+        "patches": [
+          {"repo": "cngpu/s5000-sim-lab", "path": "sim_integration/patches/warp-musa/0006-Fix-MUSA-5.2-mp_31-ccd_kernel-Error-700-and-collisio.patch", "target": "warp-musa"}
+        ]
+      }
     },
     {
       "id": "S5000-MCC-005",
@@ -208,7 +408,19 @@
       "fix": "Use transposed SMEM stack smem_stack[sp * 128 + threadIdx.x] (blockDim.x=128, 16 KB/block, priv=0 B) + -mllvm -mtgpu-max-attr-reg=8 -fno-signed-zeros -fno-strict-aliasing -mllvm -misched=mtgpu-max-ilp (validate parity; do NOT apply max-ilp/no-signed-zeros globally to ccd_kernel).",
       "evidence": "cycles_musa intersect_shadow 13.48x / closest 5.47x; s5000-sim-lab MusaBatchCamera G1 64x64 4,639 -> 118,896 FPS (25.6x).",
       "source_repo": "Hsch22/cycles_musa, cngpu/s5000-sim-lab",
-      "verified_by": "local-hw"
+      "verified_by": "local-hw",
+      "probe": {
+        "kind": "none",
+        "suite": "none",
+        "impl": null,
+        "timeout_s": 0,
+        "positive_signal": "Performance optimization pattern (use `cngpu inspect-elf` to check private_memory_size on your own kernels)"
+      },
+      "apply": {
+        "env": {},
+        "build_flags": ["-mllvm", "-mtgpu-max-attr-reg=8", "-fno-signed-zeros", "-fno-strict-aliasing", "-mllvm", "-misched=mtgpu-max-ilp"],
+        "patches": []
+      }
     },
     {
       "id": "S5000-MCC-006",
@@ -221,7 +433,21 @@
       "fix": "Compile with -mllvm -simplifycfg-hoist-common=false.",
       "evidence": "Verified in Hsch22/cycles_musa (#7) and cngpu/s5000-sim-lab (0006 patch).",
       "source_repo": "Hsch22/cycles_musa, cngpu/s5000-sim-lab",
-      "verified_by": "local-hw"
+      "verified_by": "local-hw",
+      "probe": {
+        "kind": "micro",
+        "suite": "mcc",
+        "impl": "micro_mcc_simplifycfg_activemask",
+        "timeout_s": 20,
+        "positive_signal": "Divergent if/else calling __activemask() compiled with default mcc -O3 returns hoisted full warp mask (0xffffffff) or hangs, while -simplifycfg-hoist-common=false returns split half masks"
+      },
+      "apply": {
+        "env": {},
+        "build_flags": ["-mllvm", "-simplifycfg-hoist-common=false"],
+        "patches": [
+          {"repo": "cngpu/s5000-sim-lab", "path": "sim_integration/patches/warp-musa/0006-Fix-MUSA-5.2-mp_31-ccd_kernel-Error-700-and-collisio.patch", "target": "warp-musa"}
+        ]
+      }
     },
     {
       "id": "S5000-TEX-001",
@@ -234,7 +460,19 @@
       "fix": "Promote pitch > 65408 MU_RESOURCE_TYPE_PITCH2D textures to MU_RESOURCE_TYPE_ARRAY (muArrayCreate + muMemcpy2D) with tracked muArrayDestroy.",
       "evidence": "MU_DEVICE_ATTRIBUTE_MAXIMUM_TEXTURE2D_LINEAR_PITCH=65408 verified live on MTT S5000; Hsch22/cycles_musa 4K EXR HDRI scene (bk_6ddcae40) matches CPU Cycles at 46.01 dB PSNR (43.92–57.46 dB across Blender 5.1.2 LightTree scenes).",
       "source_repo": "Hsch22/cycles_musa",
-      "verified_by": "local-hw"
+      "verified_by": "local-hw",
+      "probe": {
+        "kind": "static",
+        "suite": "static",
+        "impl": "static_texture2d_linear_pitch",
+        "timeout_s": 5,
+        "positive_signal": "muDeviceGetAttribute(MU_DEVICE_ATTRIBUTE_MAXIMUM_TEXTURE2D_LINEAR_PITCH=72) < 65536"
+      },
+      "apply": {
+        "env": {},
+        "build_flags": [],
+        "patches": []
+      }
     },
     {
       "id": "S5000-SIM-001",
@@ -247,7 +485,19 @@
       "fix": "Set wp.config.enable_mempools_at_init = False before wp.init().",
       "evidence": "Go1 200-iter RSS flat at 3.8–4.0 GB; 4-GPU G1 500-iter zero OOM and steady FPS +39.5% (4,268 -> 5,955 env FPS).",
       "source_repo": "cngpu/s5000-sim-lab",
-      "verified_by": "local-hw"
+      "verified_by": "local-hw",
+      "probe": {
+        "kind": "micro",
+        "suite": "runtime",
+        "impl": "micro_warp_mempool_growth",
+        "timeout_s": 25,
+        "positive_signal": "Repeated Warp MUSA alloc/free loop with enable_mempools_at_init=True grows RSS or VRAM significantly faster than with False"
+      },
+      "apply": {
+        "env": {"WARP_MUSA_DISABLE_MEMPOOL": "1"},
+        "build_flags": [],
+        "patches": []
+      }
     },
     {
       "id": "S5000-SIM-002",
@@ -260,7 +510,19 @@
       "fix": "Spawn each rank in isolated mode (MUSA_VISIBLE_DEVICES=<phys_id>, LOCAL_RANK=0) and keep use_cuda_graph=False / graph_conditional=False.",
       "evidence": "8-GPU Unitree G1 (4,096 envs) hits 8,377.5 env FPS (92.3% scaling, 0.0 param diff).",
       "source_repo": "cngpu/s5000-sim-lab",
-      "verified_by": "local-hw"
+      "verified_by": "local-hw",
+      "probe": {
+        "kind": "none",
+        "suite": "none",
+        "impl": null,
+        "timeout_s": 0,
+        "positive_signal": "Multi-GPU rsl_rl/mjlab launcher topology recipe"
+      },
+      "apply": {
+        "env": {"LOCAL_RANK": "0"},
+        "build_flags": [],
+        "patches": []
+      }
     },
     {
       "id": "S5000-SIM-003",
@@ -273,7 +535,19 @@
       "fix": "Set MUJOCO_GL=disable; use MusaBatchCamera (118,896 FPS pure MUSA Compute) for online RL vision, Viser (mjviser) for 3D browser inspection, and sim_integration/replicator + cycles_musa for photorealistic PBR.",
       "evidence": "Verified 100% zero-EGL across 4 morphologies and 77.78 dB PBR Replicator on S5000.",
       "source_repo": "cngpu/s5000-sim-lab",
-      "verified_by": "local-hw"
+      "verified_by": "local-hw",
+      "probe": {
+        "kind": "static",
+        "suite": "static",
+        "impl": "static_egl_icd_missing",
+        "timeout_s": 5,
+        "positive_signal": "MTT S5000 GPU present but no MUSA/mthreads EGL or Vulkan ICD JSON found in /usr/share/glvnd or /usr/share/vulkan"
+      },
+      "apply": {
+        "env": {"MUJOCO_GL": "disable"},
+        "build_flags": [],
+        "patches": []
+      }
     }
   ]
 }
