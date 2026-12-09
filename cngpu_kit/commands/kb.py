@@ -1,0 +1,219 @@
+"""`cngpu kb` & `cngpu catalog`: searchable S5000 6-repo Errata KB and ecosystem catalog."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+import re
+from typing import Any
+
+from ..backends.base import HardwareBackend
+from ..schema import EXIT_ERROR, EXIT_OK, AgentResponse, Timer
+
+_DATA_DIR = Path(__file__).resolve().parent.parent / "data"
+
+
+def load_errata() -> list[dict[str, Any]]:
+    path = _DATA_DIR / "s5000_errata.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    return list(data.get("entries", []))
+
+
+def load_catalog() -> dict[str, Any]:
+    path = _DATA_DIR / "s5000_catalog.json"
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def match_errata(
+    query: str = "",
+    *,
+    tag: str | None = None,
+    arch: str | None = None,
+    limit: int = 8,
+) -> list[dict[str, Any]]:
+    entries = load_errata()
+    q_low = query.strip().lower()
+    q_tokens = [tok for tok in re.split(r"[^a-z0-9_.\-/+]+", q_low) if len(tok) >= 2]
+    scored: list[tuple[int, dict[str, Any]]] = []
+
+    for entry in entries:
+        if arch and entry.get("arch", "").lower() != arch.lower():
+            continue
+        entry_tags = [t.lower() for t in entry.get("tags", [])]
+        if tag and tag.lower() not in entry_tags:
+            continue
+
+        score = 0
+        if not q_low:
+            score = 1
+        else:
+            # 1. Exact regex symptom match gets highest priority
+            for pat in entry.get("symptom_patterns", []):
+                try:
+                    if re.search(pat, query, re.IGNORECASE):
+                        score += 12
+                except re.error:
+                    if pat.lower() in q_low:
+                        score += 8
+            # 2. Substring match on id/title/tags/fix
+            haystack = " ".join([
+                entry.get("id", ""),
+                entry.get("title", ""),
+                " ".join(entry.get("tags", [])),
+                entry.get("root_cause", ""),
+                entry.get("fix", ""),
+                entry.get("source_repo", ""),
+            ]).lower()
+            if q_low in haystack:
+                score += 6
+            for tok in q_tokens:
+                if tok in haystack:
+                    score += 2
+        if score > 0:
+            scored.append((score, entry))
+
+    scored.sort(key=lambda pair: (-pair[0], pair[1].get("id", "")))
+    return [{**item, "match_score": sc} for sc, item in scored[:limit]]
+
+
+def run_kb_list(backend: HardwareBackend, tag: str | None = None) -> AgentResponse:
+    timer = Timer()
+    entries = match_errata("", tag=tag, limit=100)
+    compact = [
+        {
+            "id": e["id"],
+            "title": e["title"],
+            "tags": e["tags"],
+            "source_repo": e["source_repo"],
+        }
+        for e in entries
+    ]
+    return AgentResponse(
+        command="kb list",
+        backend=backend.name,
+        status="ok",
+        exit_code=EXIT_OK,
+        elapsed_ms=timer.elapsed_ms,
+        summary=f"{len(compact)} verified S5000 errata/recipe entries available.",
+        facts={"count": len(compact), "entries": compact},
+    )
+
+
+def run_kb_show(backend: HardwareBackend, kb_id: str) -> AgentResponse:
+    timer = Timer()
+    target = kb_id.strip().upper()
+    for e in load_errata():
+        if e["id"].upper() == target:
+            return AgentResponse(
+                command="kb show",
+                backend=backend.name,
+                status="ok",
+                exit_code=EXIT_OK,
+                elapsed_ms=timer.elapsed_ms,
+                summary=f"{e['id']}: {e['title']}",
+                facts={"entry": e},
+            )
+    return AgentResponse(
+        command="kb show",
+        backend=backend.name,
+        status="fail",
+        exit_code=EXIT_ERROR,
+        elapsed_ms=timer.elapsed_ms,
+        summary=f"Unknown KB entry id: {kb_id}",
+    )
+
+
+def run_kb_match(
+    backend: HardwareBackend,
+    *,
+    query: str = "",
+    stderr_file: Path | None = None,
+    tag: str | None = None,
+    limit: int = 5,
+) -> AgentResponse:
+    timer = Timer()
+    text = query
+    if stderr_file is not None:
+        if not stderr_file.is_file():
+            return AgentResponse(
+                command="kb match",
+                backend=backend.name,
+                status="fail",
+                exit_code=EXIT_ERROR,
+                elapsed_ms=timer.elapsed_ms,
+                summary=f"stderr file not found: {stderr_file}",
+            )
+        file_text = stderr_file.read_text(encoding="utf-8", errors="ignore")[-16000:]
+        text = (text + "\n" + file_text).strip()
+
+    matches = match_errata(text, tag=tag, limit=limit)
+    next_actions = [f"[{m['id']}] {m['fix']}" for m in matches[:3]]
+    return AgentResponse(
+        command="kb match",
+        backend=backend.name,
+        status="ok",
+        exit_code=EXIT_OK,
+        elapsed_ms=timer.elapsed_ms,
+        summary=f"Matched {len(matches)} verified S5000 KB entry(ies).",
+        facts={"query_preview": text[:160], "count": len(matches), "matches": matches},
+        next_actions=next_actions,
+    )
+
+
+def run_catalog(
+    backend: HardwareBackend,
+    *,
+    scope: str | None = None,
+    framework: str | None = None,
+) -> AgentResponse:
+    timer = Timer()
+    cat = load_catalog()
+    projects = list(cat.get("projects", []))
+    if scope:
+        s_low = scope.lower()
+        projects = [p for p in projects if any(s_low in sc.lower() for sc in p.get("scope", []))]
+    if framework:
+        f_low = framework.lower()
+        projects = [p for p in projects if any(f_low in fw.lower() for fw in p.get("frameworks", []))]
+    return AgentResponse(
+        command="catalog",
+        backend=backend.name,
+        status="ok",
+        exit_code=EXIT_OK,
+        elapsed_ms=timer.elapsed_ms,
+        summary=f"{len(projects)} verified MTT S5000 ecosystem repo(s) matched.",
+        facts={
+            "card": cat.get("card"),
+            "portal": cat.get("portal"),
+            "projects": projects,
+            "upstream": cat.get("upstream", []),
+        },
+    )
+
+
+def format_kb_human(resp: AgentResponse) -> str:
+    f = resp.facts
+    lines = [f"[cngpu {resp.command}] {resp.summary}"]
+    if "entry" in f:
+        e = f["entry"]
+        lines.extend([
+            f"ID         : {e['id']}",
+            f"Title      : {e['title']}",
+            f"Source     : {e['source_repo']}",
+            f"Tags       : {', '.join(e.get('tags', []))}",
+            f"Root cause : {e['root_cause']}",
+            f"Fix        : {e['fix']}",
+            f"Evidence   : {e['evidence']}",
+        ])
+    elif "matches" in f:
+        for m in f["matches"]:
+            lines.append(f"  * [{m['id']}] (score={m['match_score']}) {m['title']} [{m['source_repo']}]")
+            lines.append(f"      Fix: {m['fix']}")
+    elif "entries" in f:
+        for e in f["entries"]:
+            lines.append(f"  - {e['id']:<16} {e['title']} ({e['source_repo']})")
+    elif "projects" in f:
+        for p in f["projects"]:
+            lines.append(f"  - {p['name']:<16} {p['repo']}")
+            lines.append(f"      {p['summary']}")
+            lines.append(f"      Frameworks: {', '.join(p.get('frameworks', []))}")
+    return "\n".join(lines)

@@ -1,0 +1,68 @@
+{
+  "card": {
+    "id": "mtt-s5000",
+    "vendor": "Moore Threads",
+    "model": "MTT S5000",
+    "arch": "MUSA · mp_31 · 80 GiB"
+  },
+  "portal": "https://cngpu.org/#mtt-s5000",
+  "projects": [
+    {
+      "name": "s5000-infra",
+      "repo": "https://github.com/cngpu/s5000-infra",
+      "status": "verified",
+      "summary": "LLM inference / RL / training full-stack infra on MTT S5000: vLLM & SGLang fixes, mp_31 FP8/BF16 GEMM & MoE fusion kernels, PCIe Gen5 KV offload, Mooncake IPC, VMM sleep-mode, VeOmni training ops.",
+      "scope": ["llm-inference", "fusion-kernels", "kv-cache", "expert-parallel", "rl", "training-ops", "diagnostics"],
+      "frameworks": ["vLLM", "SGLang", "Mooncake", "MT-DeepEP", "VeOmni", "PyTorch", "MATE"]
+    },
+    {
+      "name": "s5000-sim-lab",
+      "repo": "https://github.com/cngpu/s5000-sim-lab",
+      "status": "verified",
+      "summary": "Open-source GPU robotics simulation & RL stack (warp-musa -> mujoco_warp -> mjlab): rigid & soft-body physics, 118k FPS zero-EGL SMEM-BVH2 vision, 8-GPU MCCL RL, prebuilt wheel, Viser 3D, cycles_musa PBR Replicator.",
+      "scope": ["robotics-sim", "gpu-physics", "rl", "batched-vision", "multi-gpu", "3d-viewer", "replicator"],
+      "frameworks": ["Warp", "MuJoCo Warp", "MjLab", "RSL-RL", "Viser", "Blender Cycles"]
+    },
+    {
+      "name": "cycles_musa",
+      "repo": "https://github.com/Hsch22/cycles_musa",
+      "status": "verified",
+      "summary": "Run unmodified official Blender 4.5.3 LTS / 5.1.x Cycles GPU Wavefront path tracing on MTT S5000 via libcuda.so.1 shim, 0-spill transposed SMEM BVH stack, 4K HDRI MUarray, and 12 mcc 5.2 fixes.",
+      "scope": ["rendering", "ray-tracing", "cuda-shim", "compiler-fixes", "multi-process"],
+      "frameworks": ["Blender 4.5.3 LTS", "Blender 5.1.x", "Cycles"]
+    },
+    {
+      "name": "commx_musa",
+      "repo": "https://github.com/Hsch22/commx_musa",
+      "status": "verified",
+      "summary": "Multi-node communication runtime for MTT S5000 (MUSA-CommX v2.1): MT2 fused TP/SP, zero-MP hardware Copy Engine ACE/CE overlap (98–100% hidden), >2 GiB ZeRO-3 ring, GDAKI GIN RDMA, 12-Gate preflight & pthread watchdog.",
+      "scope": ["collectives", "multi-node", "comm-fusion", "overlap", "rdma", "watchdog"],
+      "frameworks": ["PyTorch", "MCCL", "ZeRO-3", "FSDP"]
+    },
+    {
+      "name": "deepinfer_musa",
+      "repo": "https://github.com/Hsch22/deepinfer_musa",
+      "status": "verified",
+      "summary": "MXFP4 TCE MoE & Mooncake PD-disaggregation inference framework on MTT S5000: lossless E8M0 factorization, MP31 FP4xFP8 MUBIN, MUSA_USERQ=auto deadlock guardrail, FrozenJudge.",
+      "scope": ["llm-inference", "mxfp4", "moe", "pd-disaggregation", "prefix-cache", "spec-decode"],
+      "frameworks": ["SGLang", "MATE", "Mooncake", "PyTorch"]
+    },
+    {
+      "name": "specserve_musa",
+      "repo": "https://github.com/Hsch22/specserve_musa",
+      "status": "verified",
+      "summary": "Multi-node trillion-parameter MoE & speculative decoding acceleration on MTT S5000: 16-GPU adaptive TP-AR, WMMA FP32 routing, fused QK-Norm+FP64 RoPE, FA3 isolation guardrail, O_DIRECT 3-pool NVMe cache.",
+      "scope": ["llm-inference", "collectives", "fusion-kernels", "spec-decode", "nvme-cache"],
+      "frameworks": ["SGLang", "MATE", "MCCL", "PyTorch"]
+    }
+  ],
+  "upstream": [
+    {"name": "torch_musa", "repo": "https://github.com/MooreThreads/torch_musa"},
+    {"name": "torchada", "repo": "https://github.com/MooreThreads/torchada"},
+    {"name": "vllm-musa", "repo": "https://github.com/MooreThreads/vllm-musa"},
+    {"name": "mate", "repo": "https://github.com/MooreThreads/mate"},
+    {"name": "mutlass", "repo": "https://github.com/MooreThreads/mutlass"},
+    {"name": "triton_musa", "repo": "https://github.com/MooreThreads/triton_musa"},
+    {"name": "MT-DeepEP", "repo": "https://github.com/MooreThreads/MT-DeepEP"}
+  ]
+}
