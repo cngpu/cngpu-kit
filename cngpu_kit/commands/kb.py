@@ -45,9 +45,10 @@ def match_errata(
     *,
     tag: str | None = None,
     arch: str | None = None,
+    card_id: str = "mtt_s5000",
     limit: int = 8,
 ) -> list[dict[str, Any]]:
-    entries = load_errata()
+    entries = load_errata(card_id=card_id)
     q_low = query.strip().lower()
     q_tokens = [tok for tok in re.split(r"[^a-z0-9_.\-/+]+", q_low) if len(tok) >= 2]
     scored: list[tuple[int, dict[str, Any]]] = []
@@ -94,7 +95,8 @@ def match_errata(
 
 def run_kb_list(backend: HardwareBackend, tag: str | None = None) -> AgentResponse:
     timer = Timer()
-    entries = match_errata("", tag=tag, limit=100)
+    card_id = getattr(backend, "card_id", "mtt_s5000")
+    entries = match_errata("", tag=tag, card_id=card_id, limit=100)
     compact = [
         {
             "id": e["id"],
@@ -110,15 +112,16 @@ def run_kb_list(backend: HardwareBackend, tag: str | None = None) -> AgentRespon
         status="ok",
         exit_code=EXIT_OK,
         elapsed_ms=timer.elapsed_ms,
-        summary=f"{len(compact)} verified S5000 errata/recipe entries available.",
-        facts={"count": len(compact), "entries": compact},
+        summary=f"{len(compact)} verified {card_id} errata/recipe entries available.",
+        facts={"card": card_id.replace("_", "-"), "count": len(compact), "entries": compact},
     )
 
 
 def run_kb_show(backend: HardwareBackend, kb_id: str) -> AgentResponse:
     timer = Timer()
+    card_id = getattr(backend, "card_id", "mtt_s5000")
     target = kb_id.strip().upper()
-    for e in load_errata():
+    for e in load_errata(card_id=card_id):
         if e["id"].upper() == target:
             return AgentResponse(
                 command="kb show",
@@ -135,7 +138,7 @@ def run_kb_show(backend: HardwareBackend, kb_id: str) -> AgentResponse:
         status="fail",
         exit_code=EXIT_ERROR,
         elapsed_ms=timer.elapsed_ms,
-        summary=f"Unknown KB entry id: {kb_id}",
+        summary=f"Unknown KB entry id: {kb_id} (card={card_id})",
     )
 
 
@@ -148,6 +151,7 @@ def run_kb_match(
     limit: int = 5,
 ) -> AgentResponse:
     timer = Timer()
+    card_id = getattr(backend, "card_id", "mtt_s5000")
     text = query
     if stderr_file is not None:
         if not stderr_file.is_file():
@@ -162,7 +166,7 @@ def run_kb_match(
         file_text = stderr_file.read_text(encoding="utf-8", errors="ignore")[-16000:]
         text = (text + "\n" + file_text).strip()
 
-    matches = match_errata(text, tag=tag, limit=limit)
+    matches = match_errata(text, tag=tag, card_id=card_id, limit=limit)
     next_actions = [f"[{m['id']}] {m['fix']}" for m in matches[:3]]
     return AgentResponse(
         command="kb match",
@@ -170,8 +174,8 @@ def run_kb_match(
         status="ok",
         exit_code=EXIT_OK,
         elapsed_ms=timer.elapsed_ms,
-        summary=f"Matched {len(matches)} verified S5000 KB entry(ies).",
-        facts={"query_preview": text[:160], "count": len(matches), "matches": matches},
+        summary=f"Matched {len(matches)} verified {card_id} KB entry(ies).",
+        facts={"card": card_id.replace("_", "-"), "query_preview": text[:160], "count": len(matches), "matches": matches},
         next_actions=next_actions,
     )
 
@@ -184,7 +188,8 @@ def run_catalog(
     manifest_dirs: list[Path] | None = None,
 ) -> AgentResponse:
     timer = Timer()
-    cat = build_dynamic_catalog(load_catalog(), extra_paths=manifest_dirs)
+    card_id = getattr(backend, "card_id", "mtt_s5000")
+    cat = build_dynamic_catalog(load_catalog(card_id=card_id), extra_paths=manifest_dirs)
     projects = list(cat.get("projects", []))
     if scope:
         s_low = scope.lower()
@@ -199,7 +204,7 @@ def run_catalog(
         status="ok",
         exit_code=EXIT_OK,
         elapsed_ms=timer.elapsed_ms,
-        summary=f"{len(projects)} verified MTT S5000 ecosystem repo(s) matched ({n_manifests} live cngpu.yaml manifest(s) loaded).",
+        summary=f"{len(projects)} verified {card_id} ecosystem repo(s) matched ({n_manifests} live cngpu.yaml manifest(s) loaded).",
         facts={
             "card": cat.get("card"),
             "portal": cat.get("portal"),

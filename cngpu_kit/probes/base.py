@@ -52,7 +52,7 @@ def register_probe(impl_name: str) -> Callable[[ProbeFn], ProbeFn]:
 
 
 def _ensure_loaded() -> None:
-    for mod in ("static_probes", "mcc_probes", "runtime_probes"):
+    for mod in ("static_probes", "mcc_probes", "runtime_probes", "ppu_probes"):
         try:
             __import__(f"{__package__}.{mod}", fromlist=["*"])
         except ImportError:

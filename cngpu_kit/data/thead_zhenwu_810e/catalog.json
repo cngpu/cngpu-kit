@@ -1,0 +1,45 @@
+{
+  "card": {
+    "id": "thead-zhenwu-810e",
+    "vendor": "Alibaba T-Head",
+    "model": "Zhenwu 810E (PPU-ZW810E)",
+    "arch": "HGCC/CUDA · ppu_10 (sm_80) · 96 GiB HBM2e"
+  },
+  "portal": "https://cngpu.org/#thead-zhenwu-810e",
+  "projects": [
+    {
+      "name": "zw810e-infra",
+      "repo": "https://github.com/cngpu/zw810e-infra",
+      "status": "verified",
+      "summary": "7-track silicon-verified PPU-ZW810E infra toolkit: LMCache & ppu_kvcacheio PCIe DMA, VeOmni/Wan2.2 multimodal training kernels, W4A16 AWQ/GPTQ + Batch-Invariant Determinism, Mooncake TENT BarexTransport (2-node vsolar_0 RDMA), Multi-LoRA ppu-punica, ppu-opt doctor/profile/train-audit, and 260.7 TOPs dynamic W8A8 INT8 DiT engine.",
+      "scope": ["kv-cache", "multimodal-training", "w4a16", "determinism", "rdma", "multi-lora", "int8-dit", "diagnostics"],
+      "frameworks": ["vLLM", "LMCache", "Mooncake", "VeOmni", "Diffusers", "PyTorch"]
+    },
+    {
+      "name": "vllm-sail",
+      "repo": "https://github.com/vllm-project/vllm-sail",
+      "status": "verified",
+      "summary": "Official vLLM backend for T-Head Zhenwu PPU (incl. native HGGC VMM cumem_allocator and Mooncake BAREX PD integration).",
+      "scope": ["llm-inference", "serving", "vmm", "pd-disaggregation"],
+      "frameworks": ["vLLM", "PyTorch", "Mooncake"]
+    },
+    {
+      "name": "sglang-for-sail",
+      "repo": "https://github.com/t-head/sglang-for-sail",
+      "status": "verified",
+      "summary": "Official T-Head SAIL SGLang backend for Zhenwu PPU LLM serving.",
+      "scope": ["llm-inference", "serving"],
+      "frameworks": ["SGLang", "PyTorch"]
+    }
+  ],
+  "upstream": [
+    {"name": "pytorch-for-sail", "repo": "https://github.com/t-head/pytorch-for-sail"},
+    {"name": "triton-for-sail", "repo": "https://github.com/t-head/triton-for-sail"},
+    {"name": "tilelang-for-sail", "repo": "https://github.com/t-head/tilelang-for-sail"},
+    {"name": "DeepGEMM-for-sail", "repo": "https://github.com/t-head/DeepGEMM-for-sail"},
+    {"name": "flash-attention-for-sail", "repo": "https://github.com/t-head/flash-attention-for-sail"},
+    {"name": "FlashMLA-for-sail", "repo": "https://github.com/t-head/FlashMLA-for-sail"},
+    {"name": "pccl", "repo": "https://github.com/t-head/pccl"},
+    {"name": "MoonEP-for-sail", "repo": "https://github.com/t-head/MoonEP-for-sail"}
+  ]
+}

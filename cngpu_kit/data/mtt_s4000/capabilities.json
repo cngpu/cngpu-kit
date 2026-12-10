@@ -1,0 +1,67 @@
+{
+  "schema_version": "cngpu-capabilities/v1",
+  "card": "mtt-s4000",
+  "hardware": "Moore Threads MTT S4000 (QY2, mp_22, 48 GiB GDDR6, MUSA 5.2)",
+  "capabilities": [
+    {
+      "id": "s4000-opt-runtime",
+      "card": "mtt-s4000",
+      "name": "S4000 Runtime Optimization & vLLM Patch Suite (s4000_opt)",
+      "tasks": ["vllm", "llm-inference", "serving", "block-size", "diagnostics", "runtime"],
+      "summary": "Drop-in MTT S4000 runtime kit enforcing block_size=32 (avoiding 36.2x block_size=16 paged-attention collapse), guarded attention backend selection, and mp_22 diagnostics.",
+      "source_repo": "lx6800/s4000-infra",
+      "repo_path": "s4000_opt",
+      "python_module": "s4000_opt",
+      "install": "git clone https://github.com/lx6800/s4000-infra && pip install -e s4000-infra --no-deps --no-build-isolation",
+      "snippet": "import s4000_opt  # or launch vLLM with --block-size 32 on MTT S4000",
+      "verify_cmd": "python3 -c \"import s4000_opt; print(s4000_opt.__file__)\"",
+      "reference_metrics": "Eliminates 36.2x vLLM block_size=16 paged-attention collapse on MTT S4000",
+      "verified_by": "upstream-reported"
+    },
+    {
+      "id": "s4000-int8-gemm",
+      "card": "mtt-s4000",
+      "name": "Native mp_22 INT8 GEMM (replacing scalar torch._int_mm)",
+      "tasks": ["int8", "gemm", "quantization", "kernel", "inference"],
+      "summary": "Native MUSA mp_22 INT8 GEMM kernel bypassing torch._int_mm's 0.50 TOPS scalar fallback on MTT S4000.",
+      "source_repo": "lx6800/s4000-infra",
+      "repo_path": "kernels",
+      "python_module": "",
+      "install": "git clone https://github.com/lx6800/s4000-infra",
+      "snippet": "# See lx6800/s4000-infra README for mp_22 INT8 GEMM build & invocation",
+      "verify_cmd": "",
+      "reference_metrics": "Bypasses torch._int_mm 0.50 TOPS scalar fallback on mp_22",
+      "verified_by": "upstream-reported"
+    },
+    {
+      "id": "s4000-pcie-dma-overlap",
+      "card": "mtt-s4000",
+      "name": "S4000 PCIe P2P DMA Overlap & KV Offload Recipes",
+      "tasks": ["pcie", "dma", "overlap", "kv-cache", "multi-gpu"],
+      "summary": "Exploits MTT S4000 pure PCIe P2P topology (MPB 45.8 GB/s, NODE 31.4 GB/s) where PCIe DMA overlaps compute at 99.4–100% vs MCCL 0.5–3.6%.",
+      "source_repo": "lx6800/s4000-infra",
+      "repo_path": "microbench",
+      "python_module": "",
+      "install": "git clone https://github.com/lx6800/s4000-infra",
+      "snippet": "# Use async PCIe DMA streams for KV/activation transfers instead of compute-blocking MCCL",
+      "verify_cmd": "",
+      "reference_metrics": "99.4–100% PCIe DMA compute overlap; MPB 45.8 GB/s / NODE 31.4 GB/s P2P",
+      "verified_by": "upstream-reported"
+    },
+    {
+      "id": "s4000-roofline-microbench",
+      "card": "mtt-s4000",
+      "name": "MTT S4000 Hardware Characterization & Microbenchmarks",
+      "tasks": ["roofline", "microbench", "bandwidth", "diagnostics", "characterization"],
+      "summary": "Reference mp_22 hardware characterization (56 MPs, 48 GiB GDDR6 @ 699.9 GB/s, 24 MB L2 @ 780.5 GB/s, BF16 77.35 TFLOPS) and troubleshooting suite.",
+      "source_repo": "lx6800/s4000-infra",
+      "repo_path": "microbench",
+      "python_module": "",
+      "install": "git clone https://github.com/lx6800/s4000-infra",
+      "snippet": "# See lx6800/s4000-infra/docs/TROUBLESHOOTING.md and microbench/",
+      "verify_cmd": "",
+      "reference_metrics": "699.9 GB/s GDDR6, 780.5 GB/s L2, 77.35 TFLOPS BF16 on mp_22",
+      "verified_by": "upstream-reported"
+    }
+  ]
+}

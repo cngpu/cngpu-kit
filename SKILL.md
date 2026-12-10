@@ -1,11 +1,14 @@
 ---
-name: cngpu-s5000
-description: Unified agent-native GPU infra CLI (`cngpu`) — discover reusable kernels/wheels (`cap`), run executable errata selftests (`selftest`), apply fixes (`fix`), lease GPUs (`run`), profile, and audit ELF binaries on Chinese domestic GPUs (first complete card pack: Moore Threads MTT S5000).
+name: cngpu
+description: Unified agent-native GPU infra CLI (`cngpu`) — discover reusable kernels/wheels (`cap`), run executable errata selftests (`selftest`), apply fixes (`fix`), lease GPUs (`run`), profile, and audit ELF binaries across Chinese domestic GPUs (`mtt-s5000`, `thead-zhenwu-810e` / `ppu`, `mtt-s4000`, `dcu-z100`).
 ---
 
 # Using `cngpu-kit` (Quick Intent Routing)
 
 Always pass `--json` when invoking `cngpu` from an agent. Every command returns a bounded JSON envelope (`status`, `exit_code`, `summary`, `facts`, `anomalies`, `next_actions`) — even on unhandled exceptions (`main()` catches errors and emits `status: "fail", exit_code: 1`).
+
+By default `cngpu` auto-detects the card (`--card auto`). Override explicitly when querying offline or targeting a specific pack:
+`--card mtt-s5000` (`s5000`) · `--card thead-zhenwu-810e` (`ppu` / `810e`) · `--card mtt-s4000` (`s4000`) · `--card dcu-z100` (`dcu` / `z100`).
 
 | What you want to do | Commands |
 |---|---|

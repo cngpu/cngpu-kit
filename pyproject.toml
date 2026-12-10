@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "cngpu-kit"
 version = "0.1.0"
-description = "Agent-native CLI toolkit, diagnostics, GPU lease runner, profiler, ELF ABI auditor, and verified Errata KB for Chinese domestic GPUs (first-class MTT S5000 / MUSA 5.2 support)."
+description = "Agent-native CLI toolkit, reusable capability index, executable errata selftest/fix, GPU lease runner, profiler, and ELF ABI auditor for Chinese domestic GPUs (MTT S5000, T-Head Zhenwu 810E PPU, MTT S4000, Hygon DCU Z100)."
 readme = "README.md"
 license = {text = "Apache-2.0"}
 requires-python = ">=3.10"

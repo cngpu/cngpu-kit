@@ -1,0 +1,268 @@
+{
+  "schema_version": "cngpu-kb/v2",
+  "hardware": "Moore Threads MTT S4000 (QY2, mp_22, 48 GiB GDDR6, MUSA 5.2)",
+  "entries": [
+    {
+      "id": "S4000-VLLM-001",
+      "arch": "mp_22",
+      "sdk": "MUSA 5.2",
+      "title": "vLLM default --block-size 16 causes 36.2x paged-attention latency collapse on MTT S4000",
+      "tags": ["vllm", "paged-attention", "block-size", "decode", "perf"],
+      "symptom_patterns": ["block_size.*16", "block-size.*16", "paged_attention.*slow"],
+      "root_cause": "On MTT S4000 (mp_22), vLLM's default KV block_size=16 under-utilizes memory transactions and triggers a 36.2x paged-attention performance collapse compared to block_size=32.",
+      "fix": "Always pass `--block-size 32` when serving vLLM on MTT S4000.",
+      "evidence": "Documented in lx6800/s4000-infra docs/TROUBLESHOOTING.md.",
+      "source_repo": "lx6800/s4000-infra",
+      "verified_by": "upstream-reported",
+      "probe": {
+        "kind": "none",
+        "suite": "static",
+        "impl": null,
+        "timeout_s": 0,
+        "positive_signal": "Serving CLI flag configuration check",
+        "calibrated_positive": null
+      },
+      "apply": {
+        "env": {},
+        "build_flags": ["--block-size", "32"],
+        "patches": []
+      }
+    },
+    {
+      "id": "S4000-VLLM-002",
+      "arch": "mp_22",
+      "sdk": "MUSA 5.2",
+      "title": "VLLM_ATTENTION_BACKEND=TRITON_ATTN crashes on vLLM 0.29.1 + Triton 3.2",
+      "tags": ["vllm", "triton", "attention", "crash"],
+      "symptom_patterns": ["TRITON_ATTN", "triton.*attention.*crash", "VLLM_ATTENTION_BACKEND"],
+      "root_cause": "vLLM 0.29.1 + Triton 3.2 TRITON_ATTN backend fails during compilation/execution on MTT S4000.",
+      "fix": "Do not select TRITON_ATTN on S4000; use the default MUSA Flash/Paged attention backend with --block-size 32.",
+      "evidence": "Documented in lx6800/s4000-infra docs/TROUBLESHOOTING.md.",
+      "source_repo": "lx6800/s4000-infra",
+      "verified_by": "upstream-reported",
+      "probe": {
+        "kind": "none",
+        "suite": "static",
+        "impl": null,
+        "timeout_s": 0,
+        "positive_signal": "VLLM_ATTENTION_BACKEND=TRITON_ATTN",
+        "calibrated_positive": null
+      },
+      "apply": {
+        "env": {
+          "VLLM_ATTENTION_BACKEND": "FLASH_ATTN"
+        },
+        "build_flags": [],
+        "patches": []
+      }
+    },
+    {
+      "id": "S4000-INT8-001",
+      "arch": "mp_22",
+      "sdk": "MUSA 5.2",
+      "title": "torch._int_mm falls back to 0.50 TOPS scalar path on MTT S4000",
+      "tags": ["int8", "gemm", "pytorch", "perf"],
+      "symptom_patterns": ["_int_mm", "int8.*slow", "0\\.50 TOPS"],
+      "root_cause": "PyTorch MUSA torch._int_mm dispatches a scalar fallback (~0.50 TOPS) on mp_22 instead of Tensor Core INT8.",
+      "fix": "Avoid torch._int_mm on S4000; use native mp_22 INT8 GEMM kernels from lx6800/s4000-infra or BF16 (77.35 TFLOPS).",
+      "evidence": "Measured in lx6800/s4000-infra docs/TROUBLESHOOTING.md (0.50 TOPS scalar fallback).",
+      "source_repo": "lx6800/s4000-infra",
+      "verified_by": "upstream-reported",
+      "probe": {
+        "kind": "none",
+        "suite": "runtime",
+        "impl": null,
+        "timeout_s": 0,
+        "positive_signal": "Pending live S4000 micro-probe calibration",
+        "calibrated_positive": null
+      },
+      "apply": {
+        "env": {},
+        "build_flags": [],
+        "patches": []
+      }
+    },
+    {
+      "id": "S4000-TF32-001",
+      "arch": "mp_22",
+      "sdk": "MUSA 5.2",
+      "title": "TF32 matmul toggle is a no-op on MTT S4000",
+      "tags": ["tf32", "fp32", "gemm", "pytorch"],
+      "symptom_patterns": ["allow_tf32", "tf32.*no-op", "set_float32_matmul_precision"],
+      "root_cause": "Enabling allow_tf32 / high matmul precision does not accelerate FP32 GEMM on MTT S4000.",
+      "fix": "Cast compute-bound workloads explicitly to BF16/FP16 instead of relying on TF32 toggles.",
+      "evidence": "Documented in lx6800/s4000-infra docs/TROUBLESHOOTING.md.",
+      "source_repo": "lx6800/s4000-infra",
+      "verified_by": "upstream-reported",
+      "probe": {
+        "kind": "none",
+        "suite": "runtime",
+        "impl": null,
+        "timeout_s": 0,
+        "positive_signal": "Hardware/SDK behavior",
+        "calibrated_positive": null
+      },
+      "apply": {
+        "env": {},
+        "build_flags": [],
+        "patches": []
+      }
+    },
+    {
+      "id": "S4000-IPC-001",
+      "arch": "mp_22",
+      "sdk": "MUSA 5.2",
+      "title": "MUSA 5.2 IPC drops non-zero sub-slice byte offsets on cross-process tensor handles",
+      "tags": ["ipc", "musa52", "multi-gpu", "memory"],
+      "symptom_patterns": ["musaIpcOpenMemHandle", "ipc.*offset", "sub-slice.*ipc"],
+      "root_cause": "Same MUSA 5.2 IPC quirk observed on S5000: musaIpcGetMemHandle/OpenMemHandle returns the base allocation pointer and drops non-zero sub-slice offsets.",
+      "fix": "Pass base allocation pointers with explicit byte offsets across IPC boundaries, or allocate dedicated base tensors per IPC buffer.",
+      "evidence": "Documented in lx6800/s4000-infra docs/TROUBLESHOOTING.md (also seen on MUSA 5.2 S5000).",
+      "source_repo": "lx6800/s4000-infra",
+      "verified_by": "upstream-reported",
+      "probe": {
+        "kind": "none",
+        "suite": "runtime",
+        "impl": null,
+        "timeout_s": 0,
+        "positive_signal": "Pending live S4000 calibration",
+        "calibrated_positive": null
+      },
+      "apply": {
+        "env": {},
+        "build_flags": [],
+        "patches": []
+      }
+    },
+    {
+      "id": "S4000-MCCL-001",
+      "arch": "mp_22",
+      "sdk": "MUSA 5.2",
+      "title": "MCCL float64 ReduceOp.MAX silently returns 1.0 on MTT S4000",
+      "tags": ["mccl", "collectives", "float64", "silent-corruption"],
+      "symptom_patterns": ["ReduceOp\\.MAX", "float64.*all_reduce", "mccl.*fp64"],
+      "root_cause": "MCCL all_reduce with dtype=float64 and ReduceOp.MAX silently returns 1.0 instead of the true maximum.",
+      "fix": "Cast tensors to float32 before ReduceOp.MAX collectives (or reduce on CPU for scalar float64 checks).",
+      "evidence": "Documented in lx6800/s4000-infra docs/TROUBLESHOOTING.md.",
+      "source_repo": "lx6800/s4000-infra",
+      "verified_by": "upstream-reported",
+      "probe": {
+        "kind": "none",
+        "suite": "comm",
+        "impl": null,
+        "timeout_s": 0,
+        "positive_signal": "Requires >=2 S4000 GPUs with MCCL",
+        "calibrated_positive": null
+      },
+      "apply": {
+        "env": {},
+        "build_flags": [],
+        "patches": []
+      }
+    },
+    {
+      "id": "S4000-MUDNN-001",
+      "arch": "mp_22",
+      "sdk": "MUSA 5.2",
+      "title": "muDNN v3400 Binary::Run EQ fails on unsupported UINT16 dtype",
+      "tags": ["mudnn", "dtype", "uint16", "crash"],
+      "symptom_patterns": ["Binary::Run", "UINT16", "muDNN.*EQ"],
+      "root_cause": "muDNN v3400 elementwise equality kernel does not support UINT16 inputs.",
+      "fix": "Cast UINT16 tensors to int32 before running equality comparisons on MUSA.",
+      "evidence": "Documented in lx6800/s4000-infra docs/TROUBLESHOOTING.md.",
+      "source_repo": "lx6800/s4000-infra",
+      "verified_by": "upstream-reported",
+      "probe": {
+        "kind": "none",
+        "suite": "runtime",
+        "impl": null,
+        "timeout_s": 0,
+        "positive_signal": "Pending live S4000 calibration",
+        "calibrated_positive": null
+      },
+      "apply": {
+        "env": {},
+        "build_flags": [],
+        "patches": []
+      }
+    },
+    {
+      "id": "S4000-SDPA-001",
+      "arch": "mp_22",
+      "sdk": "MUSA 5.2",
+      "title": "Eager SDPA with seq_len >= 8192 triggers illegal memory access on MTT S4000",
+      "tags": ["sdpa", "attention", "long-context", "error-700", "crash"],
+      "symptom_patterns": ["scaled_dot_product_attention", "illegal memory access", "seq_len.*8192"],
+      "root_cause": "PyTorch MUSA eager SDPA hits an illegal memory access when sequence length reaches >= 8192 on MTT S4000.",
+      "fix": "Use chunked attention, FlashAttention backend, or cap eager SDPA sequence length below 8192.",
+      "evidence": "Documented in lx6800/s4000-infra docs/TROUBLESHOOTING.md.",
+      "source_repo": "lx6800/s4000-infra",
+      "verified_by": "upstream-reported",
+      "probe": {
+        "kind": "none",
+        "suite": "runtime",
+        "impl": null,
+        "timeout_s": 0,
+        "positive_signal": "Pending live S4000 calibration",
+        "calibrated_positive": null
+      },
+      "apply": {
+        "env": {},
+        "build_flags": [],
+        "patches": []
+      }
+    },
+    {
+      "id": "S4000-KERNEL-001",
+      "arch": "mp_22",
+      "sdk": "MUSA 5.2",
+      "title": "Non-power-of-2 int64 division incurs ~10x penalty in mp_22 device kernels",
+      "tags": ["kernel", "int64", "division", "compiler", "perf"],
+      "symptom_patterns": ["int64.*div", "non-pow2.*div", "mp_22.*slow"],
+      "root_cause": "Hardware integer division on mp_22 emulates 64-bit non-power-of-2 division in software, creating up to a 10x latency penalty in inner indexing loops.",
+      "fix": "Use uint32 indexing where range permits, precompute magic multipliers (fast_divmod), or align dimensions to powers of 2.",
+      "evidence": "Documented in lx6800/s4000-infra docs/TROUBLESHOOTING.md.",
+      "source_repo": "lx6800/s4000-infra",
+      "verified_by": "upstream-reported",
+      "probe": {
+        "kind": "none",
+        "suite": "mcc",
+        "impl": null,
+        "timeout_s": 0,
+        "positive_signal": "Kernel performance rule of thumb",
+        "calibrated_positive": null
+      },
+      "apply": {
+        "env": {},
+        "build_flags": [],
+        "patches": []
+      }
+    },
+    {
+      "id": "S4000-HOOK-001",
+      "arch": "mp_22",
+      "sdk": "MUSA 5.2",
+      "title": "Overriding vllm_c C++ ops with Python ctypes hooks adds severe launch overhead",
+      "tags": ["vllm", "ctypes", "overhead", "kernel"],
+      "symptom_patterns": ["vllm_c.*ctypes", "ctypes.*hook", "python.*launch.*overhead"],
+      "root_cause": "Replacing tight C++ vllm_c custom op dispatch with Python ctypes wrappers re-introduces GIL/Python dispatch overhead per layer and breaks CUDA/MUSA graph capture.",
+      "fix": "Register custom mp_22 kernels via C++ PyTorch TORCH_LIBRARY extensions instead of Python ctypes monkey-patches on vllm_c ops.",
+      "evidence": "Documented in lx6800/s4000-infra docs/TROUBLESHOOTING.md.",
+      "source_repo": "lx6800/s4000-infra",
+      "verified_by": "upstream-reported",
+      "probe": {
+        "kind": "none",
+        "suite": "static",
+        "impl": null,
+        "timeout_s": 0,
+        "positive_signal": "Architecture guidance",
+        "calibrated_positive": null
+      },
+      "apply": {
+        "env": {},
+        "build_flags": [],
+        "patches": []
+      }
+    }
+  ]
+}

@@ -1,10 +1,21 @@
 # `cngpu-kit` — Unified Agent-Native Infra CLI for Chinese Domestic GPUs
 
-**`cngpu-kit`** is a zero-dependency pure-Python CLI (`cngpu`) + agent playbook (`SKILL.md` / `AGENTS.md`) built as a **common control plane across domestic GPUs**, with **Moore Threads MTT S5000 (`mtt-s5000`)** as its first complete card pack.
+**`cngpu-kit`** is a zero-dependency pure-Python CLI (`cngpu`) + agent playbook (`SKILL.md` / `AGENTS.md`) built as a **common control plane across Chinese domestic GPUs**, shipping **4 per-card packs** out of the box (`mtt-s5000`, `thead-zhenwu-810e`, `mtt-s4000`, `dcu-z100`).
 
 It answers the two core questions an AI coding agent faces on a domestic GPU server:
-1. **"What ready-made wheels/kernels already exist for my task on this card?"** → **`cngpu cap`** (live availability check, install command, minimal code snippet, and verify command across all 9 `s5000-infra` kernel packages, `s5000_opt`, `s5000-sim-lab`, and community repos)
+1. **"What ready-made wheels/kernels already exist for my task on this card?"** → **`cngpu cap`** (live availability check, install command, minimal code snippet, and verify command across built-in packs + live `cngpu.yaml` manifests)
 2. **"Which known SDK/compiler/driver bugs are alive here, and how do I fix them?"** → **`cngpu selftest`** (4-state calibrated executable version matrix + `--diff` across SDK upgrades) + **`cngpu fix`** (executable env vars, build flags, and git patches)
+
+---
+
+## Supported Card Packs (`--card <id>` or Auto-Detect)
+
+| Card Pack (`--card`) | Aliases | Capabilities (`cap`) | Errata (`kb` / `fix`) | Executable `selftest` Probes | Backend Delegation |
+|---|---|---:|---:|---|---|
+| **`mtt-s5000`** *(Moore Threads MTT S5000, `mp_31`)* | `s5000`, `musa_s5000` | **19** (`s5000-infra`, `s5000-sim-lab`, 4 community repos) | **21** | **10** (9 live-calibrated on MUSA 5.2.0 + 4 `--experimental`) | `s5000_opt.{doctor,profiler}` |
+| **`thead-zhenwu-810e`** *(Alibaba T-Head Zhenwu 810E PPU, `ppu_10`)* | `ppu`, `810e`, `zw810e` | **10** (`zw810e-infra` 7 tracks + `vllm-sail` / `sglang-for-sail`) | **10** | **6** (`ppu_probes.py`: envsetup, hgcc, VMM/alloc, CPFS, meminfo, batch drift — pending live calibration so negatives emit `inconclusive`) | `ppu_opt.doctor` |
+| **`mtt-s4000`** *(Moore Threads MTT S4000, `mp_22`)* | `s4000`, `musa_s4000` | **4** (`lx6800/s4000-infra`) | **10** | `none` (lightweight KB + executable `apply` env/flags) | `mthreads-gmi` |
+| **`dcu-z100`** *(Hygon DCU Z100/Z100L, `gfx906`)* | `z100`, `dcu`, `hygon` | **3** (`sibadaaa/z100-vllm`) | **7** | `none` (lightweight KB + DTK 26.04 & 6 production env guards) | `hy-smi` / `rocm-smi` |
 
 ---
 
@@ -14,18 +25,21 @@ It answers the two core questions an AI coding agent faces on a domestic GPU ser
 cngpu_kit/
 ├── cli.py, schema.py, manifests.py     # Common core: --json envelope, exit codes, cngpu.yaml discovery
 ├── commands/                           # Common commands: cap, kb, selftest, fix, doctor, run, profile, inspect-elf, bench-ab, verify-media, opt, catalog
-├── backends/
+├── backends/                           # Auto-detected or --card selected hardware backends
 │   ├── base.py                         # Pluggable HardwareBackend interface
-│   └── musa_s5000.py                   # First complete card backend: Moore Threads MTT S5000 (mp_31)
+│   ├── musa_s5000.py                   # Moore Threads MTT S5000 (mp_31) — delegates to s5000_opt
+│   ├── ppu_810e.py                     # Alibaba T-Head Zhenwu 810E (ppu_10) — delegates to ppu_opt
+│   ├── musa_s4000.py                   # Moore Threads MTT S4000 (mp_22)
+│   └── hygon_dcu.py                    # Hygon DCU Z100/Z100L (gfx906 / DTK 26.04)
 ├── data/
-│   └── mtt_s5000/                      # Per-card pack (add data/<next_card>/ to light up another GPU!)
-│       ├── capabilities.json           # 19 verified reusable wheels/kernels/stacks
-│       ├── errata.json                 # 21 verified errata with probe + calibrated_positive + apply
-│       └── catalog.json                # 6 verified community repos + 7 upstream repos
-└── probes/                             # Executable static & micro probes for `cngpu selftest`
+│   ├── mtt_s5000/{capabilities,errata,catalog}.json
+│   ├── thead_zhenwu_810e/{capabilities,errata,catalog}.json
+│   ├── mtt_s4000/{capabilities,errata,catalog}.json
+│   └── dcu_z100/{capabilities,errata,catalog}.json
+└── probes/                             # Executable static & micro probes (`static`, `mcc`, `runtime`, `ppu_probes`)
 ```
 
-Adding support for another domestic GPU (e.g., Ascend, T-Head Zhenwu PPU, Hygon DCU, MTT S4000) only requires adding `backends/<card>.py`, `data/<card>/{capabilities,errata,catalog}.json`, and optional `probes/` — the CLI contract, `cngpu.yaml` plugin protocol, and `SKILL.md` loop stay identical.
+Adding support for another domestic GPU (e.g., Ascend 910B/910C) only requires adding `backends/<card>.py`, `data/<card>/{capabilities,errata,catalog}.json`, and optional `probes/` — the CLI contract, `cngpu.yaml` plugin protocol, and `SKILL.md` loop stay identical.
 
 ---
 
@@ -36,15 +50,16 @@ git clone https://github.com/cngpu/cngpu-kit.git
 cd cngpu-kit
 pip install -e . --no-build-isolation
 
-# 1. Discover ready-made kernels & wheels for your task on MTT S5000:
+# 1. Discover ready-made kernels & wheels for your card (auto-detected or pass --card):
 cngpu cap search "batch camera" --json
-cngpu cap search --task gemm --json
-cngpu cap show s5000-fp8-gemm --json
-cngpu cap check s5000-opt-runtime --json
+cngpu --card ppu cap search "int8" --json
+cngpu --card s4000 kb match "block-size 16" --json
+cngpu --card dcu kb list --json
 
-# 2. Run executable errata selftest and diff after a MUSA SDK upgrade:
+# 2. Run executable errata selftest (S5000 live-calibrated baseline diff / PPU 6-probe check):
 cngpu run --gpus 1 --timeout 180 --json -- \
   cngpu selftest --diff baselines/s5000-musa520-2026-12.json --fail-on-regression --json
+cngpu --card ppu selftest --json
 ```
 
 ---

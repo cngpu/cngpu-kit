@@ -1,0 +1,287 @@
+{
+  "schema_version": "cngpu-kb/v2",
+  "hardware": "Alibaba T-Head Zhenwu 810E (PPU-ZW810E, ppu_10 / sm_80, 96 GiB HBM2e, vsolar_0 SolarRDMA)",
+  "entries": [
+    {
+      "id": "PPU-ENV-001",
+      "arch": "ppu_10",
+      "sdk": "PPU_SDK 2.0+",
+      "title": "Unsourced /usr/local/PPU_SDK/envsetup.sh triggers libhggcrt1.so errors and missing CUDA libs",
+      "tags": ["env", "sdk", "hggc", "library"],
+      "symptom_patterns": ["libhggcrt1\\.so", "PPU_SDK.*not set", "cannot open shared object file.*hggc"],
+      "root_cause": "Launching Python, nvcc, or hgcc before sourcing /usr/local/PPU_SDK/envsetup.sh leaves PPU_SDK and LD_LIBRARY_PATH unset, causing libhggcrt1.so lookup spam or missing CUDA_SDK shared libraries.",
+      "fix": "Run `source /usr/local/PPU_SDK/envsetup.sh` (or export PPU_SDK=/usr/local/PPU_SDK and prepend /usr/local/PPU_SDK/lib and /usr/local/PPU_SDK/CUDA_SDK/lib64 to LD_LIBRARY_PATH) before invoking compilers or PyTorch.",
+      "evidence": "Verified in zw810e-infra ppu_opt/doctor.py on PPU-ZW810E (PPU_SDK 2.0.0 & 2.1.0).",
+      "source_repo": "cngpu/zw810e-infra",
+      "verified_by": "local-hw",
+      "probe": {
+        "kind": "static",
+        "suite": "static",
+        "impl": "static_ppu_envsetup",
+        "timeout_s": 5,
+        "positive_signal": "/usr/local/PPU_SDK exists on host but PPU_SDK env or LD_LIBRARY_PATH SDK lib dir is missing",
+        "calibrated_positive": null
+      },
+      "apply": {
+        "env": {
+          "PPU_SDK": "/usr/local/PPU_SDK",
+          "CUDA_HOME": "/usr/local/PPU_SDK/CUDA_SDK"
+        },
+        "build_flags": [],
+        "patches": []
+      }
+    },
+    {
+      "id": "PPU-HGCC-001",
+      "arch": "ppu_10",
+      "sdk": "PPU_SDK 2.0+",
+      "title": "hgcc defaults to ppu0015 (wrong arch for 810E) and rejects -shared",
+      "tags": ["compiler", "hgcc", "arch", "build"],
+      "symptom_patterns": ["ppu0015", "hgcc.*-shared", "unsupported option.*-shared", "invalid device function.*ppu"],
+      "root_cause": "The T-Head hgcc wrapper defaults to --gpu-architecture=ppu0015 instead of ppu001 (PPU-ZW810E) and does not accept -shared directly when building Python/C++ shared extensions.",
+      "fix": "Compile native HGCC shared objects with `clang++ -x hggc --offload-arch=ppu001 -shared -fPIC` (or use `nvcc -arch=sm_80` via the CUDA compatibility path).",
+      "evidence": "Verified across zw810e-infra Tracks 1, 2, 3, 5, 7 (dual HGCC ppu001 + nvcc sm_80 builds).",
+      "source_repo": "cngpu/zw810e-infra",
+      "verified_by": "local-hw",
+      "probe": {
+        "kind": "static",
+        "suite": "static",
+        "impl": "static_ppu_hgcc_arch",
+        "timeout_s": 5,
+        "positive_signal": "hgcc --help reports default gpu-architecture other than ppu001 (e.g. ppu0015)",
+        "calibrated_positive": null
+      },
+      "apply": {
+        "env": {},
+        "build_flags": ["--offload-arch=ppu001"],
+        "patches": []
+      }
+    },
+    {
+      "id": "PPU-VMM-001",
+      "arch": "ppu_10",
+      "sdk": "PPU_SDK 2.0+",
+      "title": "PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True breaks Barex RDMA/IPC on 810E (8 MiB VMM granularity)",
+      "tags": ["vmm", "rdma", "barex", "ipc", "allocator", "pytorch"],
+      "symptom_patterns": ["expandable_segments", "cuMemRetainAllocationHandle", "BAREX_ERR_MR", "ipc.*vmm"],
+      "root_cause": "PyTorch expandable_segments uses VMM virtual allocations (8 MiB granularity on 810E) that conflict with vsolar_0 Barex RDMA MR registration and cross-process CUDA IPC handles.",
+      "fix": "Disable expandable_segments (`PYTORCH_CUDA_ALLOC_CONF=expandable_segments:False`) when running Mooncake Barex RDMA or IPC workloads, and keep zw810e-infra's fail-closed cuMemRetainAllocationHandle VMM guard enabled.",
+      "evidence": "Verified in zw810e-infra ppu_opt/doctor.py and Track 4 Mooncake TENT BarexTransport.",
+      "source_repo": "cngpu/zw810e-infra",
+      "verified_by": "local-hw",
+      "probe": {
+        "kind": "static",
+        "suite": "static",
+        "impl": "static_ppu_alloc_conf",
+        "timeout_s": 5,
+        "positive_signal": "PYTORCH_CUDA_ALLOC_CONF contains expandable_segments:True",
+        "calibrated_positive": null
+      },
+      "apply": {
+        "env": {
+          "PYTORCH_CUDA_ALLOC_CONF": "expandable_segments:False"
+        },
+        "build_flags": [],
+        "patches": []
+      }
+    },
+    {
+      "id": "PPU-FS-001",
+      "arch": "ppu_10",
+      "sdk": "PPU_SDK 2.0+",
+      "title": "CPFS/NFS-backed TMPDIR or TRITON_CACHE_DIR causes Errno 116 stale file handle crashes",
+      "tags": ["filesystem", "cpfs", "nfs", "triton", "cache", "compiler"],
+      "symptom_patterns": ["Errno 116", "Stale file handle", "TRITON_CACHE_DIR.*cpfs"],
+      "root_cause": "On PAI-DLC / Alibaba Cloud PPU clusters, putting TMPDIR, TRITON_CACHE_DIR, or TORCHINDUCTOR_CACHE_DIR on shared CPFS/NFS triggers concurrent rename/unlink races resulting in ESTALE (Errno 116).",
+      "fix": "Point TMPDIR, TRITON_CACHE_DIR, and TORCHINDUCTOR_CACHE_DIR to node-local storage (e.g. /tmp or /dev/shm) per rank.",
+      "evidence": "Verified in zw810e-infra ppu_opt/doctor.py and Track 6 train-audit env preflight.",
+      "source_repo": "cngpu/zw810e-infra",
+      "verified_by": "local-hw",
+      "probe": {
+        "kind": "static",
+        "suite": "static",
+        "impl": "static_ppu_cpfs_cache",
+        "timeout_s": 5,
+        "positive_signal": "TMPDIR, TRITON_CACHE_DIR, or TORCHINDUCTOR_CACHE_DIR resolves to a network/CPFS/NFS mount in /proc/mounts",
+        "calibrated_positive": null
+      },
+      "apply": {
+        "env": {
+          "TMPDIR": "/tmp",
+          "TRITON_CACHE_DIR": "/tmp/triton-cache",
+          "TORCHINDUCTOR_CACHE_DIR": "/tmp/inductor-cache"
+        },
+        "build_flags": [],
+        "patches": []
+      }
+    },
+    {
+      "id": "PPU-RDMA-001",
+      "arch": "ppu_10",
+      "sdk": "PPU_SDK 2.0+",
+      "title": "vsolar_0 SolarRDMA RegUserMr fails with BAREX_ERR_MR (3) for VRAM buffers > 64 MiB",
+      "tags": ["rdma", "barex", "vsolar", "mooncake", "multi-node", "kv-cache"],
+      "symptom_patterns": ["BAREX_ERR_MR", "RegUserMr.*failed", "vsolar_0.*64", "barex.*mr.*error"],
+      "root_cause": "vsolar_0 SolarRDMA rejects single VRAM memory region registrations larger than 64 MiB with BAREX_ERR_MR (code 3).",
+      "fix": "Apply zw810e-infra Track 4 patch 0002-tent-barex-transport.patch (transparent 64 MiB VRAM MR chunking + multi-span scatter/gather) or cap single RDMA VRAM MR registrations at <= 64 MiB.",
+      "evidence": "2-node PAI-DLC vsolar_0 test: raw 128 MiB fails with BAREX_ERR_MR (3); 2x64 MiB chunking hits 28.30 GB/s Write / 24.34 GB/s Read with 0-byte diff.",
+      "source_repo": "cngpu/zw810e-infra",
+      "verified_by": "local-hw",
+      "probe": {
+        "kind": "none",
+        "suite": "comm",
+        "impl": null,
+        "timeout_s": 0,
+        "positive_signal": "Requires 2-node PAI-DLC vsolar_0 Barex RDMA fabric",
+        "calibrated_positive": null
+      },
+      "apply": {
+        "env": {},
+        "build_flags": [],
+        "patches": [
+          {
+            "repo": "cngpu/zw810e-infra",
+            "path": "integrations/mooncake_tent_ppu/patches/0002-tent-barex-transport.patch",
+            "target": "kvcache-ai/Mooncake"
+          }
+        ]
+      }
+    },
+    {
+      "id": "PPU-BAREX-001",
+      "arch": "ppu_10",
+      "sdk": "PPU_SDK 2.0+",
+      "title": "Upstream Mooncake -DUSE_BAREX=ON leaves desc.barex_port uninitialized stack garbage",
+      "tags": ["mooncake", "barex", "rdma", "bug", "c++"],
+      "symptom_patterns": ["barex_port", "USE_BAREX", "mooncake.*barex.*connect"],
+      "root_cause": "In upstream kvcache-ai/Mooncake legacy Barex RPC mapping path, desc.barex_port is never initialized before use and desc.sockfd leaks on early failure.",
+      "fix": "Apply zw810e-infra patch 0001-fix-barex-uninit-rpc-port.patch against kvcache-ai/Mooncake.",
+      "evidence": "Verified with full upstream Mooncake CMake build + 172/172 C++ unit tests + live 2-process tebench.",
+      "source_repo": "cngpu/zw810e-infra",
+      "verified_by": "local-hw",
+      "probe": {
+        "kind": "none",
+        "suite": "comm",
+        "impl": null,
+        "timeout_s": 0,
+        "positive_signal": "Requires Mooncake C++ source tree inspection or live BAREX RPC bringup",
+        "calibrated_positive": null
+      },
+      "apply": {
+        "env": {},
+        "build_flags": [],
+        "patches": [
+          {
+            "repo": "cngpu/zw810e-infra",
+            "path": "integrations/mooncake_tent_ppu/patches/0001-fix-barex-uninit-rpc-port.patch",
+            "target": "kvcache-ai/Mooncake"
+          }
+        ]
+      }
+    },
+    {
+      "id": "PPU-MEM-001",
+      "arch": "ppu_10",
+      "sdk": "PPU_SDK 2.0+",
+      "title": "cudaMemGetInfo reports free > total (+19.29 MiB quirk on PPU-ZW810E)",
+      "tags": ["memory", "hbm", "cudaMemGetInfo", "vllm", "quirk"],
+      "symptom_patterns": ["free.*>.*total", "cudaMemGetInfo", "negative.*used.*memory"],
+      "root_cause": "PPU-ZW810E driver reports slightly higher free HBM than total HBM (+19.29 MiB on idle card), causing naive `total - free` used-memory assertions or vLLM memory-fraction calculations to go negative.",
+      "fix": "Clamp `free = min(free, total)` (as done in zw810e-infra ppu_opt/doctor.py and ppu-opt train-audit memory).",
+      "evidence": "Measured on idle PPU-ZW810E (PPU_SDK 2.0.0, torch 2.6.0+cu128): free - total = +19.29 MiB.",
+      "source_repo": "cngpu/zw810e-infra",
+      "verified_by": "local-hw",
+      "probe": {
+        "kind": "micro",
+        "suite": "runtime",
+        "impl": "micro_ppu_meminfo_quirk",
+        "timeout_s": 15,
+        "positive_signal": "torch.cuda.mem_get_info() returns free_bytes > total_bytes on PPU",
+        "calibrated_positive": null
+      },
+      "apply": {
+        "env": {},
+        "build_flags": [],
+        "patches": []
+      }
+    },
+    {
+      "id": "PPU-DET-001",
+      "arch": "ppu_10",
+      "sdk": "PPU_SDK 2.0+",
+      "title": "BF16 Batch-1 vs Batch-N linear/attention outputs drift on PPU-ZW810E",
+      "tags": ["determinism", "bf16", "rl", "drift", "linear", "attention"],
+      "symptom_patterns": ["batch.*drift", "non-deterministic", "0\\.015625", "batch_invariant"],
+      "root_cause": "Default cuBLAS/HGBLAS GEMM and attention split-K heuristics vary reduction order by batch size on 810E, producing up to 0.0078125–0.015625 BF16 linear drift and 0.000488 attention drift between BS=1 and BS=N.",
+      "fix": "Wrap inference/RL rollouts in `from ppu_opt import batch_invariant_mode` to enforce exact 0.0 drift across BS=1..64 (and 1.84x faster decode attention).",
+      "evidence": "Verified on PPU-ZW810E in zw810e-infra Track 3: 4096/8192 linear drift 0.0078125/0.015625 -> 0.0; attn 0.000488 -> 0.0.",
+      "source_repo": "cngpu/zw810e-infra",
+      "verified_by": "local-hw",
+      "probe": {
+        "kind": "micro",
+        "suite": "runtime",
+        "impl": "micro_ppu_batch_drift",
+        "timeout_s": 20,
+        "positive_signal": "BF16 linear output for row 0 differs between BS=1 and BS=32 (max_abs_diff > 0)",
+        "calibrated_positive": null
+      },
+      "apply": {
+        "env": {},
+        "build_flags": [],
+        "patches": []
+      }
+    },
+    {
+      "id": "PPU-FP8-001",
+      "arch": "ppu_10",
+      "sdk": "PPU_SDK 2.0+",
+      "title": "No native FP8 torch._scaled_mm or Marlin kernel on PPU-ZW810E (ppu_10 / sm_80)",
+      "tags": ["fp8", "marlin", "quantization", "int8", "w4a16"],
+      "symptom_patterns": ["_scaled_mm", "FP8.*not supported", "marlin.*not supported", "sm_80.*fp8"],
+      "root_cause": "PPU-ZW810E (sm_80 / ppu_10) does not implement hardware FP8 Tensor Cores and official vllm-sail documents Marlin W4A16 as unavailable on 810E.",
+      "fix": "Use zw810e-infra `kernels.w4a16_marlin` (AWQ/GPTQ W4A16, 1,165 GB/s M=1) for LLM weight compression or `kernels.ppu_int8_dit` (260.7 TOPs native INT8 Tensor Cores, 1.97x BF16) for DiT/Wan2.2 inference.",
+      "evidence": "Verified on PPU-ZW810E: BF16 132.2 TFLOPs, native INT8 260.7 TOPs (1.74x Wan2.2-5B speedup), W4A16 1.79x–2.64x M=1 decode.",
+      "source_repo": "cngpu/zw810e-infra",
+      "verified_by": "local-hw",
+      "probe": {
+        "kind": "none",
+        "suite": "runtime",
+        "impl": null,
+        "timeout_s": 0,
+        "positive_signal": "Hardware architecture property (sm_80/ppu_10 lacks native FP8)",
+        "calibrated_positive": null
+      },
+      "apply": {
+        "env": {},
+        "build_flags": [],
+        "patches": []
+      }
+    },
+    {
+      "id": "PPU-ROPE-001",
+      "arch": "ppu_10",
+      "sdk": "PPU_SDK 2.0+",
+      "title": "Non-contiguous qkv.unbind() views break naive 3D Vision RoPE kernels and blow up DiT HBM",
+      "tags": ["rope", "multimodal", "dit", "wan22", "qwen-vl", "training", "oom"],
+      "symptom_patterns": ["qkv\\.unbind", "non-contiguous.*rope", "rope.*stride", "OutOfMemoryError.*Wan2"],
+      "root_cause": "Multimodal models (Qwen2.5-VL, Wan2.2, VLA) pass non-contiguous strided qkv.unbind() views into 3D RoPE; forcing .contiguous() copies and eager SwiGLU/RMSNorm/AdaLN intermediates wastes up to 8.5 GiB peak HBM.",
+      "fix": "Use zw810e-infra `kernels.train_ops.fused_vision_rope_3d` (zero-copy arbitrary stride) or `integrations.veomni_ppu.{enable_veomni_ppu_ops, enable_wam_dit_ppu_ops}`.",
+      "evidence": "Verified on real 5.0B Wan2.2-TI2V-5B: 1.18x–1.22x wall-time and -8.51 GiB (-26.55%) peak HBM.",
+      "source_repo": "cngpu/zw810e-infra",
+      "verified_by": "local-hw",
+      "probe": {
+        "kind": "none",
+        "suite": "runtime",
+        "impl": null,
+        "timeout_s": 0,
+        "positive_signal": "Model-level training fusion recipe",
+        "calibrated_positive": null
+      },
+      "apply": {
+        "env": {},
+        "build_flags": [],
+        "patches": []
+      }
+    }
+  ]
+}

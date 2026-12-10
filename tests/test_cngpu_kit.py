@@ -809,5 +809,99 @@ class TestCapabilitiesAndCardLayout(unittest.TestCase):
             self.assertTrue(json.loads(buf_chk.getvalue())["facts"]["ready"])
 
 
+class TestMultiCardPacks(unittest.TestCase):
+    def test_ppu_s4000_dcu_packs_cap_kb_catalog_selftest(self) -> None:
+        from cngpu_kit.probes import list_registered_probes
+
+        registered = set(list_registered_probes())
+        for impl in (
+            "static_ppu_envsetup",
+            "static_ppu_hgcc_arch",
+            "static_ppu_alloc_conf",
+            "static_ppu_cpfs_cache",
+            "micro_ppu_meminfo_quirk",
+            "micro_ppu_batch_drift",
+        ):
+            self.assertIn(impl, registered)
+
+        for card_flag, expected_card, cap_query, expected_cap_id, kb_query, expected_kb_id in (
+            ("ppu", "thead-zhenwu-810e", "int8", "ppu-int8-dit", "BAREX_ERR_MR", "PPU-RDMA-001"),
+            ("s4000", "mtt-s4000", "block-size", "s4000-opt-runtime", "block-size 16", "S4000-VLLM-001"),
+            ("dcu", "dcu-z100", "w8a16", "dcu-z100-w8a16-gemv", "VLLM_DCU_W8A16_SILU_MUL", "DCU-VLLM-002"),
+        ):
+            buf_cap = io.StringIO()
+            with redirect_stdout(buf_cap):
+                rc_cap = main(["--card", card_flag, "cap", "search", cap_query, "--json"])
+            self.assertEqual(rc_cap, EXIT_OK)
+            d_cap = json.loads(buf_cap.getvalue())
+            self.assertEqual(d_cap["facts"]["card"], expected_card)
+            self.assertEqual(d_cap["facts"]["capabilities"][0]["id"], expected_cap_id)
+
+            buf_kb = io.StringIO()
+            with redirect_stdout(buf_kb):
+                rc_kb = main(["--card", card_flag, "kb", "match", kb_query, "--json"])
+            self.assertEqual(rc_kb, EXIT_OK)
+            d_kb = json.loads(buf_kb.getvalue())
+            self.assertEqual(d_kb["facts"]["card"], expected_card)
+            self.assertEqual(d_kb["facts"]["matches"][0]["id"], expected_kb_id)
+
+            buf_cat = io.StringIO()
+            with redirect_stdout(buf_cat):
+                rc_cat = main(["--card", card_flag, "catalog", "--json"])
+            self.assertEqual(rc_cat, EXIT_OK)
+            d_cat = json.loads(buf_cat.getvalue())
+            self.assertEqual(d_cat["facts"]["card"]["id"], expected_card)
+
+            # Selftest must never emit `absent` on uncalibrated non-S5000 packs
+            buf_st = io.StringIO()
+            with redirect_stdout(buf_st):
+                rc_st = main(["--card", card_flag, "selftest", "--json"])
+            self.assertEqual(rc_st, EXIT_OK)
+            d_st = json.loads(buf_st.getvalue())
+            self.assertEqual(d_st["facts"]["counts"]["absent"], 0)
+
+    def test_ppu_uncalibrated_probe_negative_downgrades_to_inconclusive(self) -> None:
+        import os
+        from unittest import mock
+        from cngpu_kit.commands.selftest import run_single_entry_probe
+        from cngpu_kit.probes.base import VERDICT_INCONCLUSIVE
+
+        entries = {e["id"]: e for e in load_errata(card_id="thead_zhenwu_810e")}
+        self.assertEqual(len(entries), 10)
+        for e in entries.values():
+            self.assertIsNone(e["probe"].get("calibrated_positive"))
+
+        # Even if PPU host check is mocked true and alloc_conf is clean (raw absent),
+        # calibration gate MUST downgrade to inconclusive.
+        with mock.patch("cngpu_kit.probes.ppu_probes._has_ppu_host", return_value=True), \
+             mock.patch.dict(os.environ, {"PYTORCH_CUDA_ALLOC_CONF": ""}, clear=False):
+            res = run_single_entry_probe(entries["PPU-VMM-001"])
+        self.assertEqual(res.verdict, VERDICT_INCONCLUSIVE)
+        self.assertEqual(res.evidence.get("uncalibrated_raw_verdict"), "absent")
+
+    def test_ppu_backend_delegates_to_ppu_opt_doctor_and_manifest(self) -> None:
+        import types
+        from unittest import mock
+        from cngpu_kit.backends.ppu_810e import Ppu810eBackend
+
+        fake_pkg = types.ModuleType("ppu_opt")
+        fake_doc = types.ModuleType("ppu_opt.doctor")
+        fake_doc.run_doctor = lambda: {
+            "summary": {"ok": 5, "warn": 1, "fail": 0},
+            "checks": [
+                {"name": "ppu_sdk", "status": "ok", "summary": "PPU_SDK 2.0.0"},
+                {"name": "envsetup", "status": "warn", "summary": "envsetup.sh not sourced", "remediation": "source /usr/local/PPU_SDK/envsetup.sh"},
+            ],
+        }
+        with mock.patch.dict(sys.modules, {"ppu_opt": fake_pkg, "ppu_opt.doctor": fake_doc}):
+            backend = Ppu810eBackend()
+            with mock.patch.object(backend, "list_gpus", return_value=[GPUInfo(0, "PPU-ZW810E", 0, 98304)]):
+                facts, anoms, acts = backend.collect_doctor_facts(quick=False)
+        self.assertEqual(facts["doctor_provider"], "ppu_opt")
+        self.assertEqual(len(anoms), 1)
+        self.assertEqual(anoms[0]["code"], "PPU_ENVSETUP")
+        self.assertIn("envsetup.sh", acts[0])
+
+
 if __name__ == "__main__":
     unittest.main()

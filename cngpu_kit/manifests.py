@@ -9,6 +9,8 @@ from typing import Any
 _KNOWN_PYTHON_PACKAGES = (
     ("s5000-infra", "s5000_opt"),
     ("s5000-sim-lab", "sim_integration"),
+    ("zw810e-infra", "ppu_opt"),
+    ("s4000-infra", "s4000_opt"),
     ("cycles_musa", "cycles_musa"),
     ("commx_musa", "commx_musa"),
     ("deepinfer_musa", "deepinfer_musa"),
@@ -243,6 +245,10 @@ def build_dynamic_catalog(
     merged: dict[str, dict[str, Any]] = {}
     order: list[str] = []
 
+    target_card = ""
+    if isinstance(builtin_catalog.get("card"), dict):
+        target_card = str(builtin_catalog["card"].get("id", "")).strip().lower().replace("_", "-")
+
     for proj in builtin_catalog.get("projects", []):
         name = str(proj.get("name", ""))
         if not name:
@@ -255,12 +261,17 @@ def build_dynamic_catalog(
             entry.setdefault("unlocks_commands", ["doctor (s5000_opt)", "profile (s5000_opt)", "opt status|check|enable|graph-budget", "cap (9 kernels + s5000_opt)"])
         elif name == "s5000-sim-lab":
             entry.setdefault("unlocks_commands", ["inspect-elf (warp cache)", "verify-media (rollout videos)", "cap (warp wheel, MusaBatchCamera, Replicator)"])
+        elif name == "zw810e-infra":
+            entry.setdefault("unlocks_commands", ["doctor (ppu_opt)", "selftest (6 PPU probes)", "fix (Mooncake Barex patches)", "cap (7 tracks + ppu_opt)"])
         merged[name] = entry
         order.append(name)
 
     manifests = discover_manifests(extra_paths=extra_paths)
     manifest_paths: list[str] = []
     for mf in manifests:
+        mf_card = str(mf.get("hardware", "")).strip().lower().replace("_", "-")
+        if target_card and mf_card and mf_card != target_card:
+            continue
         name = str(mf["name"])
         manifest_paths.append(str(mf["manifest_path"]))
         caps = mf.get("capabilities") if isinstance(mf.get("capabilities"), dict) else {}

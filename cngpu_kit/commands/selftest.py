@@ -189,7 +189,8 @@ def run_selftest(
     experimental: bool = False,
 ) -> AgentResponse:
     timer = Timer()
-    entries = load_errata()
+    card_id = getattr(backend, "card_id", "mtt_s5000")
+    entries = load_errata(card_id=card_id)
     wanted_suites = {s.strip().lower() for s in (suites or []) if s.strip()}
     if "all" in wanted_suites:
         wanted_suites.clear()

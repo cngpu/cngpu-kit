@@ -16,9 +16,9 @@ from .kb import load_errata
 from .selftest import run_single_entry_probe
 
 
-def _lookup_entry(kb_id: str) -> dict[str, Any] | None:
+def _lookup_entry(kb_id: str, card_id: str = "mtt_s5000") -> dict[str, Any] | None:
     target = kb_id.strip().upper()
-    for entry in load_errata():
+    for entry in load_errata(card_id=card_id):
         if str(entry.get("id", "")).upper() == target:
             return entry
     return None
@@ -38,12 +38,20 @@ def _resolve_repo_roots() -> dict[str, Path]:
             if "github.com/" in repo:
                 slug = repo.split("github.com/", 1)[1].rstrip("/")
                 roots[slug] = root
-    # 2. Editable s5000_opt install
-    spec = importlib.util.find_spec("s5000_opt")
-    if spec and spec.origin:
-        root = Path(spec.origin).resolve().parent.parent
-        roots.setdefault("s5000-infra", root)
-        roots.setdefault("cngpu/s5000-infra", root)
+    # 2. Editable s5000_opt / ppu_opt / s4000_opt installs
+    for short_name, full_slug, pkg_name in (
+        ("s5000-infra", "cngpu/s5000-infra", "s5000_opt"),
+        ("zw810e-infra", "cngpu/zw810e-infra", "ppu_opt"),
+        ("s4000-infra", "lx6800/s4000-infra", "s4000_opt"),
+    ):
+        try:
+            spec = importlib.util.find_spec(pkg_name)
+        except Exception:
+            spec = None
+        if spec and spec.origin:
+            root = Path(spec.origin).resolve().parent.parent
+            roots.setdefault(short_name, root)
+            roots.setdefault(full_slug, root)
     # 3. Standard S5000 workspace paths if present
     for key, cand in (
         ("cngpu/s5000-infra", Path("/workspace/s5000-infer-opt")),
@@ -89,7 +97,7 @@ def _build_fix_env(apply_spec: dict[str, Any]) -> dict[str, str]:
 
 def run_fix_show(backend: HardwareBackend, kb_id: str) -> AgentResponse:
     timer = Timer()
-    entry = _lookup_entry(kb_id)
+    entry = _lookup_entry(kb_id, card_id=getattr(backend, "card_id", "mtt_s5000"))
     if entry is None:
         return AgentResponse(
             command="fix show",
@@ -136,7 +144,7 @@ def run_fix_apply(
     timeout_s: float = 300.0,
 ) -> AgentResponse:
     timer = Timer()
-    entry = _lookup_entry(kb_id)
+    entry = _lookup_entry(kb_id, card_id=getattr(backend, "card_id", "mtt_s5000"))
     if entry is None:
         return AgentResponse(
             command="fix apply",
@@ -287,7 +295,7 @@ def run_fix_apply(
 def run_fix_verify(backend: HardwareBackend, kb_id: str, *, skip_before: bool = False) -> AgentResponse:
     """Run an errata probe with its executable fix env/build_flags applied and check verdict == absent."""
     timer = Timer()
-    entry = _lookup_entry(kb_id)
+    entry = _lookup_entry(kb_id, card_id=getattr(backend, "card_id", "mtt_s5000"))
     if entry is None:
         return AgentResponse(
             command="fix verify",

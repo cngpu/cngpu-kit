@@ -1,0 +1,24 @@
+{
+  "card": {
+    "id": "mtt-s4000",
+    "vendor": "Moore Threads",
+    "model": "MTT S4000",
+    "arch": "MUSA · mp_22 · 48 GiB GDDR6"
+  },
+  "portal": "https://cngpu.org/#mtt-s4000",
+  "projects": [
+    {
+      "name": "s4000-infra",
+      "repo": "https://github.com/lx6800/s4000-infra",
+      "status": "verified",
+      "summary": "Community MTT S4000 (mp_22, 48 GiB GDDR6) LLM serving & kernel optimization toolkit: block_size=32 vLLM fix, mp_22 INT8 GEMM, PCIe P2P DMA overlap characterization, and 10 documented S4000 hardware/SDK traps.",
+      "scope": ["llm-inference", "microbench", "kernels", "pcie-overlap", "troubleshooting"],
+      "frameworks": ["vLLM", "PyTorch", "MCCL", "MUSA"]
+    }
+  ],
+  "upstream": [
+    {"name": "torch_musa", "repo": "https://github.com/MooreThreads/torch_musa"},
+    {"name": "vllm-musa", "repo": "https://github.com/MooreThreads/vllm-musa"},
+    {"name": "triton_musa", "repo": "https://github.com/MooreThreads/triton_musa"}
+  ]
+}

@@ -25,18 +25,18 @@ def _safe_find_spec(module_name: str | None) -> bool:
 
 def _infer_known_repo_roots() -> dict[str, Path]:
     roots: dict[str, Path] = {}
-    try:
-        spec = importlib.util.find_spec("s5000_opt")
-        if spec and spec.origin:
-            roots["cngpu/s5000-infra"] = Path(spec.origin).resolve().parent.parent
-    except Exception:
-        pass
-    try:
-        spec2 = importlib.util.find_spec("sim_integration")
-        if spec2 and spec2.origin:
-            roots["cngpu/s5000-sim-lab"] = Path(spec2.origin).resolve().parent.parent
-    except Exception:
-        pass
+    for repo_slug, pkg_name in (
+        ("cngpu/s5000-infra", "s5000_opt"),
+        ("cngpu/s5000-sim-lab", "sim_integration"),
+        ("cngpu/zw810e-infra", "ppu_opt"),
+        ("lx6800/s4000-infra", "s4000_opt"),
+    ):
+        try:
+            spec = importlib.util.find_spec(pkg_name)
+            if spec and spec.origin:
+                roots[repo_slug] = Path(spec.origin).resolve().parent.parent
+        except Exception:
+            pass
     if Path("/workspace/s5000-infer-opt").is_dir():
         roots.setdefault("cngpu/s5000-infra", Path("/workspace/s5000-infer-opt"))
     return roots

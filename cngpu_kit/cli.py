@@ -59,7 +59,7 @@ def build_parser() -> argparse.ArgumentParser:
         description="Agent-native GPU infrastructure CLI for Chinese domestic GPUs (MTT S5000 / MUSA 5.2+).",
     )
     parser.add_argument("--version", action="version", version=f"cngpu-kit {__version__}")
-    parser.add_argument("--backend", default="auto", help="Hardware backend (default: auto -> musa_s5000)")
+    parser.add_argument("--card", "--backend", dest="backend", default="auto", help="Target GPU card/backend (auto | mtt-s5000 | mtt-s4000 | thead-zhenwu-810e | dcu-z100)")
     parser.add_argument("--json", action="store_true", dest="as_json", help="Emit structured JSON envelope")
     parser.add_argument("--compact", action="store_true", help="Compact single-line JSON (with --json)")
 

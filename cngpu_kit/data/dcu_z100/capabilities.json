@@ -1,0 +1,52 @@
+{
+  "schema_version": "cngpu-capabilities/v1",
+  "card": "dcu-z100",
+  "hardware": "Hygon DCU Z100 / Z100L (gfx906, 60 CU, 32 GiB HBM, DTK 26.04 / HIP 6.3)",
+  "capabilities": [
+    {
+      "id": "dcu-z100-vllm-serving",
+      "card": "dcu-z100",
+      "name": "Production vLLM Stack for Hygon DCU Z100/Z100L (z100-vllm)",
+      "tasks": ["vllm", "llm-inference", "serving", "hip", "rocm", "dtk"],
+      "summary": "Production-tested vLLM deployment recipe and custom kernels for Hygon DCU Z100/Z100L (gfx906, 32 GiB, DTK 26.04 / cp310), including safe production env-var matrix avoiding 6 known graph/fusion bugs.",
+      "source_repo": "sibadaaa/z100-vllm",
+      "repo_path": "",
+      "python_module": "vllm",
+      "install": "git clone https://github.com/sibadaaa/z100-vllm && cat z100-vllm/DEPLOY.md",
+      "snippet": "# Export DTK_ROOT to DTK 26.04 (not host /opt/dtk 26.10) and follow z100-vllm/DEPLOY.md",
+      "verify_cmd": "python3 -c \"import vllm, torch; print(vllm.__version__, torch.cuda.is_available())\"",
+      "reference_metrics": "Production-verified on Hygon DCU Z100/Z100L (gfx906, DTK 26.04, Python 3.10)",
+      "verified_by": "upstream-reported"
+    },
+    {
+      "id": "dcu-z100-w8a16-gemv",
+      "card": "dcu-z100",
+      "name": "Hygon DCU Z100 W8A16 Decode GEMV (without broken SiLU fusion)",
+      "tasks": ["w8a16", "quantization", "gemv", "decode", "vllm", "inference"],
+      "summary": "Z100 W8A16 decode path achieving ~534 GB/s effective bandwidth when keeping VLLM_DCU_W8A16_SILU_MUL=0 (enabling SiLU fusion drops bandwidth to 319 GB/s).",
+      "source_repo": "sibadaaa/z100-vllm",
+      "repo_path": "",
+      "python_module": "",
+      "install": "git clone https://github.com/sibadaaa/z100-vllm",
+      "snippet": "export VLLM_DCU_W8A16_SILU_MUL=0",
+      "verify_cmd": "",
+      "reference_metrics": "534 GB/s W8A16 GEMV (vs 319 GB/s with broken SiLU fusion enabled)",
+      "verified_by": "upstream-reported"
+    },
+    {
+      "id": "dcu-z100-dtk2604-env",
+      "card": "dcu-z100",
+      "name": "DTK 26.04 Isolation Guard (avoiding /opt/dtk 26.10 libhipblas.so.3 ABI break)",
+      "tasks": ["dtk", "abi", "env", "hip", "diagnostics"],
+      "summary": "DTK 26.04 library-path pinning recipe preventing host /opt/dtk (26.10, libhipblas.so.3) from shadowing DTK 26.04 wheels built against HIP 6.3.26113.",
+      "source_repo": "sibadaaa/z100-vllm",
+      "repo_path": "DEPLOY.md",
+      "python_module": "",
+      "install": "git clone https://github.com/sibadaaa/z100-vllm",
+      "snippet": "export DTK_ROOT=/opt/dtk-26.04 && export LD_LIBRARY_PATH=\"$DTK_ROOT/lib:$LD_LIBRARY_PATH\"",
+      "verify_cmd": "cngpu --card dcu doctor --json",
+      "reference_metrics": "Eliminates libhipblas.so ABI mismatch on DTK 26.04 + host 26.10 nodes",
+      "verified_by": "upstream-reported"
+    }
+  ]
+}

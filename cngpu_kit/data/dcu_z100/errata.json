@@ -1,0 +1,200 @@
+{
+  "schema_version": "cngpu-kb/v2",
+  "hardware": "Hygon DCU Z100 / Z100L (gfx906, 60 CU, 32 GiB HBM, DTK 26.04 / HIP 6.3)",
+  "entries": [
+    {
+      "id": "DCU-DTK-001",
+      "arch": "gfx906",
+      "sdk": "DTK 26.04",
+      "title": "Host /opt/dtk (26.10) libhipblas.so.3 breaks DTK 26.04 cp310 wheels",
+      "tags": ["dtk", "abi", "hipblas", "library", "env"],
+      "symptom_patterns": ["libhipblas\\.so", "DTK.*26\\.10", "cannot open shared object file.*hip"],
+      "root_cause": "Wheels built against DTK 26.04 (HIP 6.3.26113) fail to load or crash if /opt/dtk points to DTK 26.10 (shipping libhipblas.so.3 instead of the DTK 26.04 SONAME).",
+      "fix": "Explicitly export DTK_ROOT pointing to DTK 26.04 and prepend $DTK_ROOT/lib to LD_LIBRARY_PATH before importing torch/vllm.",
+      "evidence": "Documented in sibadaaa/z100-vllm README.md and DEPLOY.md.",
+      "source_repo": "sibadaaa/z100-vllm",
+      "verified_by": "upstream-reported",
+      "probe": {
+        "kind": "none",
+        "suite": "static",
+        "impl": null,
+        "timeout_s": 0,
+        "positive_signal": "Host /opt/dtk symlink points to 26.10 while DTK_ROOT is unset",
+        "calibrated_positive": null
+      },
+      "apply": {
+        "env": {
+          "DTK_ROOT": "/opt/dtk-26.04"
+        },
+        "build_flags": [],
+        "patches": []
+      }
+    },
+    {
+      "id": "DCU-VLLM-001",
+      "arch": "gfx906",
+      "sdk": "DTK 26.04",
+      "title": "VLLM_DCU_CUSTOM_AR_FUSION_MLP=1 produces garbage output under piecewise graph capture",
+      "tags": ["vllm", "allreduce", "fusion", "graph", "silent-corruption"],
+      "symptom_patterns": ["VLLM_DCU_CUSTOM_AR_FUSION_MLP", "piecewise.*garbage", "custom_ar_fusion"],
+      "root_cause": "Enabling custom AllReduce+MLP fusion interacts destructively with piecewise graph capture on Z100, corrupting generated tokens.",
+      "fix": "Keep VLLM_DCU_CUSTOM_AR_FUSION_MLP=0 in production.",
+      "evidence": "Production prohibition #1 in sibadaaa/z100-vllm DEPLOY.md.",
+      "source_repo": "sibadaaa/z100-vllm",
+      "verified_by": "upstream-reported",
+      "probe": {
+        "kind": "none",
+        "suite": "static",
+        "impl": null,
+        "timeout_s": 0,
+        "positive_signal": "VLLM_DCU_CUSTOM_AR_FUSION_MLP=1",
+        "calibrated_positive": null
+      },
+      "apply": {
+        "env": {
+          "VLLM_DCU_CUSTOM_AR_FUSION_MLP": "0"
+        },
+        "build_flags": [],
+        "patches": []
+      }
+    },
+    {
+      "id": "DCU-VLLM-002",
+      "arch": "gfx906",
+      "sdk": "DTK 26.04",
+      "title": "VLLM_DCU_W8A16_SILU_MUL=1 nearly halves W8A16 GEMV bandwidth (534 -> 319 GB/s)",
+      "tags": ["vllm", "w8a16", "silu", "gemv", "perf"],
+      "symptom_patterns": ["VLLM_DCU_W8A16_SILU_MUL", "w8a16.*slow"],
+      "root_cause": "Fused W8A16 SiLU+Mul regresses effective memory bandwidth from 534 GB/s down to 319 GB/s on Z100 (gfx906).",
+      "fix": "Keep VLLM_DCU_W8A16_SILU_MUL=0.",
+      "evidence": "Measured in sibadaaa/z100-vllm DEPLOY.md (534 GB/s -> 319 GB/s).",
+      "source_repo": "sibadaaa/z100-vllm",
+      "verified_by": "upstream-reported",
+      "probe": {
+        "kind": "none",
+        "suite": "static",
+        "impl": null,
+        "timeout_s": 0,
+        "positive_signal": "VLLM_DCU_W8A16_SILU_MUL=1",
+        "calibrated_positive": null
+      },
+      "apply": {
+        "env": {
+          "VLLM_DCU_W8A16_SILU_MUL": "0"
+        },
+        "build_flags": [],
+        "patches": []
+      }
+    },
+    {
+      "id": "DCU-VLLM-003",
+      "arch": "gfx906",
+      "sdk": "DTK 26.04",
+      "title": "VLLM_QWEN35_EMPTY_CORE_ATTN_OUT=1 causes greedy decoding divergence",
+      "tags": ["vllm", "qwen", "attention", "greedy", "divergence"],
+      "symptom_patterns": ["VLLM_QWEN35_EMPTY_CORE_ATTN_OUT", "core_attn_out"],
+      "root_cause": "Using uninitialized empty core_attn_out buffers causes greedy decode divergence on Qwen3.5 models on Z100.",
+      "fix": "Keep VLLM_QWEN35_EMPTY_CORE_ATTN_OUT=0.",
+      "evidence": "Production prohibition in sibadaaa/z100-vllm DEPLOY.md.",
+      "source_repo": "sibadaaa/z100-vllm",
+      "verified_by": "upstream-reported",
+      "probe": {
+        "kind": "none",
+        "suite": "static",
+        "impl": null,
+        "timeout_s": 0,
+        "positive_signal": "VLLM_QWEN35_EMPTY_CORE_ATTN_OUT=1",
+        "calibrated_positive": null
+      },
+      "apply": {
+        "env": {
+          "VLLM_QWEN35_EMPTY_CORE_ATTN_OUT": "0"
+        },
+        "build_flags": [],
+        "patches": []
+      }
+    },
+    {
+      "id": "DCU-VLLM-004",
+      "arch": "gfx906",
+      "sdk": "DTK 26.04",
+      "title": "VLLM_USE_BREAKABLE_CUDAGRAPH=1 causes numeric errors and GPU VM faults",
+      "tags": ["vllm", "graph", "vm-fault", "crash"],
+      "symptom_patterns": ["VLLM_USE_BREAKABLE_CUDAGRAPH", "Memory access fault", "VM fault"],
+      "root_cause": "Breakable HIP graph capture corrupts execution state and triggers GPU VM faults on Z100.",
+      "fix": "Keep VLLM_USE_BREAKABLE_CUDAGRAPH=0.",
+      "evidence": "Production prohibition in sibadaaa/z100-vllm DEPLOY.md.",
+      "source_repo": "sibadaaa/z100-vllm",
+      "verified_by": "upstream-reported",
+      "probe": {
+        "kind": "none",
+        "suite": "static",
+        "impl": null,
+        "timeout_s": 0,
+        "positive_signal": "VLLM_USE_BREAKABLE_CUDAGRAPH=1",
+        "calibrated_positive": null
+      },
+      "apply": {
+        "env": {
+          "VLLM_USE_BREAKABLE_CUDAGRAPH": "0"
+        },
+        "build_flags": [],
+        "patches": []
+      }
+    },
+    {
+      "id": "DCU-VLLM-005",
+      "arch": "gfx906",
+      "sdk": "DTK 26.04",
+      "title": "FUSION_DEBUG=1 causes collective communication hangs on Z100",
+      "tags": ["vllm", "collectives", "hang", "deadlock", "debug"],
+      "symptom_patterns": ["FUSION_DEBUG", "collective.*hang", "rccl.*timeout"],
+      "root_cause": "Leaving FUSION_DEBUG=1 enabled introduces host-side logging synchronization that deadlocks multi-DCU collective operations.",
+      "fix": "Ensure FUSION_DEBUG=0 (unset) in multi-DCU serving runs.",
+      "evidence": "Production prohibition in sibadaaa/z100-vllm DEPLOY.md.",
+      "source_repo": "sibadaaa/z100-vllm",
+      "verified_by": "upstream-reported",
+      "probe": {
+        "kind": "none",
+        "suite": "static",
+        "impl": null,
+        "timeout_s": 0,
+        "positive_signal": "FUSION_DEBUG=1",
+        "calibrated_positive": null
+      },
+      "apply": {
+        "env": {
+          "FUSION_DEBUG": "0"
+        },
+        "build_flags": [],
+        "patches": []
+      }
+    },
+    {
+      "id": "DCU-VLLM-006",
+      "arch": "gfx906",
+      "sdk": "DTK 26.04",
+      "title": "Requesting logprobs can sporadically return invalid token IDs and crash vLLM APIServer",
+      "tags": ["vllm", "logprobs", "apiserver", "crash"],
+      "symptom_patterns": ["logprobs", "invalid token id", "APIServer.*crash"],
+      "root_cause": "Under Z100 vLLM serving, enabling logprobs triggers sporadic invalid token IDs that crash the OpenAI APIServer worker.",
+      "fix": "Avoid requesting logprobs in production Z100 deployments until patched upstream.",
+      "evidence": "Documented in sibadaaa/z100-vllm DEPLOY.md.",
+      "source_repo": "sibadaaa/z100-vllm",
+      "verified_by": "upstream-reported",
+      "probe": {
+        "kind": "none",
+        "suite": "runtime",
+        "impl": null,
+        "timeout_s": 0,
+        "positive_signal": "Sporadic server-side logprobs failure",
+        "calibrated_positive": null
+      },
+      "apply": {
+        "env": {},
+        "build_flags": [],
+        "patches": []
+      }
+    }
+  ]
+}
