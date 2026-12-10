@@ -1,4 +1,4 @@
-"""Pure-stdlib `cngpu.yaml` manifest parser and dynamic ecosystem discovery."""
+"""Pure-stdlib `cngpu.yaml` manifest parser and dynamic per-card capability/catalog discovery."""
 from __future__ import annotations
 
 import importlib.util
@@ -43,8 +43,9 @@ def _parse_scalar(raw: str) -> Any:
 def parse_simple_yaml(text: str) -> dict[str, Any]:
     """Parse structured `cngpu.yaml` manifests using only Python stdlib.
 
-    Supports top-level keys, nested 1-level maps, inline `[a, b]` lists, and
-    indented `- item` lists. Zero external PyYAML dependency.
+    Supports top-level keys, nested maps, inline `[a, b]` lists, indented `- item`
+    string lists, and indented lists of flat maps (used by `provides:`).
+    Zero external PyYAML dependency.
     """
     lines: list[tuple[int, str]] = []
     for raw_line in text.splitlines():
@@ -71,7 +72,6 @@ def parse_simple_yaml(text: str) -> dict[str, Any]:
             i += 1
             continue
 
-        # Nested block (list or dict)
         i += 1
         if i >= n or lines[i][0] <= indent:
             root[key] = None
@@ -80,9 +80,47 @@ def parse_simple_yaml(text: str) -> dict[str, Any]:
         if lines[i][1].startswith("- "):
             items: list[Any] = []
             while i < n and lines[i][0] >= child_indent:
-                if lines[i][0] == child_indent and lines[i][1].startswith("- "):
-                    items.append(_parse_scalar(lines[i][1][2:]))
-                i += 1
+                cur_ind, cur_txt = lines[i]
+                if cur_ind == child_indent and cur_txt.startswith("- "):
+                    after_dash = cur_txt[2:].strip()
+                    # Check if list item is a map (`- id: foo` followed by indented `k: v`)
+                    is_map_item = (
+                        ":" in after_dash
+                        and not after_dash.startswith(("http://", "https://", '"', "'"))
+                        and (
+                            (i + 1 < n and lines[i + 1][0] > child_indent)
+                            or after_dash.split(":", 1)[0].strip().isidentifier()
+                        )
+                    )
+                    if is_map_item:
+                        item_map: dict[str, Any] = {}
+                        mk, mv = after_dash.split(":", 1)
+                        item_map[mk.strip()] = _parse_scalar(mv)
+                        i += 1
+                        while i < n and lines[i][0] > child_indent:
+                            f_ind, f_txt = lines[i]
+                            if ":" in f_txt:
+                                fk, fv = f_txt.split(":", 1)
+                                fk, fv = fk.strip(), fv.strip()
+                                if fv:
+                                    item_map[fk] = _parse_scalar(fv)
+                                    i += 1
+                                else:
+                                    i += 1
+                                    nested: list[Any] = []
+                                    while i < n and lines[i][0] > f_ind:
+                                        if lines[i][1].startswith("- "):
+                                            nested.append(_parse_scalar(lines[i][1][2:]))
+                                        i += 1
+                                    item_map[fk] = nested
+                            else:
+                                i += 1
+                        items.append(item_map)
+                    else:
+                        items.append(_parse_scalar(after_dash))
+                        i += 1
+                else:
+                    i += 1
             root[key] = items
         else:
             submap: dict[str, Any] = {}
@@ -128,7 +166,6 @@ def _collect_manifest_files(extra_paths: list[Path] | None = None) -> list[Path]
                         if rp not in seen:
                             seen.add(rp)
                             candidates.append(rp)
-                # Also inspect immediate subdirectories (1 level deep) for workspace roots
                 for child in sorted(p.iterdir()):
                     if child.is_dir():
                         for fname in ("cngpu.yaml", "cngpu.yml"):
@@ -150,13 +187,11 @@ def _collect_manifest_files(extra_paths: list[Path] | None = None) -> list[Path]
         if raw:
             _add_path(Path(raw).expanduser())
 
-    # Current working directory (direct file only, avoid scanning unrelated trees)
     for fname in ("cngpu.yaml", "cngpu.yml"):
         cwd_mf = Path.cwd() / fname
         if cwd_mf.is_file():
             _add_path(cwd_mf)
 
-    # Installed ecosystem Python packages (e.g. editable s5000_opt / sim_integration)
     for _repo_name, pkg_name in _KNOWN_PYTHON_PACKAGES:
         try:
             spec = importlib.util.find_spec(pkg_name)
@@ -203,7 +238,7 @@ def build_dynamic_catalog(
     *,
     extra_paths: list[Path] | None = None,
 ) -> dict[str, Any]:
-    """Aggregate discovered `cngpu.yaml` manifests on top of the built-in catalog."""
+    """Aggregate discovered `cngpu.yaml` manifests on top of the built-in per-card catalog."""
     pkg_by_name = dict(_KNOWN_PYTHON_PACKAGES)
     merged: dict[str, dict[str, Any]] = {}
     order: list[str] = []
@@ -217,9 +252,9 @@ def build_dynamic_catalog(
         entry["source"] = "builtin"
         entry["installed"] = _is_pkg_installed(py_pkg)
         if name == "s5000-infra":
-            entry.setdefault("unlocks_commands", ["doctor (s5000_opt)", "profile (s5000_opt)", "opt status|check|enable|graph-budget"])
+            entry.setdefault("unlocks_commands", ["doctor (s5000_opt)", "profile (s5000_opt)", "opt status|check|enable|graph-budget", "cap (9 kernels + s5000_opt)"])
         elif name == "s5000-sim-lab":
-            entry.setdefault("unlocks_commands", ["inspect-elf (warp cache)", "verify-media (rollout videos)"])
+            entry.setdefault("unlocks_commands", ["inspect-elf (warp cache)", "verify-media (rollout videos)", "cap (warp wheel, MusaBatchCamera, Replicator)"])
         merged[name] = entry
         order.append(name)
 
@@ -245,6 +280,8 @@ def build_dynamic_catalog(
         })
         if caps.get("unlocks_commands"):
             base["unlocks_commands"] = caps["unlocks_commands"]
+        if isinstance(mf.get("provides"), list):
+            base["provides_count"] = len(mf["provides"])
         merged[name] = base
         if name not in order:
             order.append(name)
@@ -256,3 +293,55 @@ def build_dynamic_catalog(
         "projects": [merged[name] for name in order],
         "upstream": builtin_catalog.get("upstream", []),
     }
+
+
+def build_dynamic_capabilities(
+    builtin_caps: list[dict[str, Any]],
+    *,
+    card_id: str = "mtt-s5000",
+    extra_paths: list[Path] | None = None,
+) -> tuple[list[dict[str, Any]], list[str]]:
+    """Merge `provides:` entries from discovered `cngpu.yaml` manifests onto built-in card capabilities."""
+    norm_card = card_id.strip().lower().replace("_", "-")
+    merged: dict[str, dict[str, Any]] = {}
+    order: list[str] = []
+
+    for item in builtin_caps:
+        cid = str(item.get("id", ""))
+        if not cid:
+            continue
+        rec = dict(item)
+        rec.setdefault("source", "builtin")
+        rec.setdefault("card", norm_card)
+        merged[cid] = rec
+        order.append(cid)
+
+    manifest_paths: list[str] = []
+    for mf in discover_manifests(extra_paths=extra_paths):
+        mf_card = str(mf.get("hardware", norm_card)).strip().lower().replace("_", "-")
+        if mf_card and norm_card and mf_card != norm_card:
+            continue
+        provides = mf.get("provides")
+        if not isinstance(provides, list):
+            continue
+        mf_path = str(mf["manifest_path"])
+        repo_root = str(Path(mf_path).resolve().parent)
+        repo_slug = str(mf.get("repo", "")).replace("https://github.com/", "").rstrip("/") or str(mf.get("name", ""))
+        manifest_paths.append(mf_path)
+        for p in provides:
+            if not isinstance(p, dict) or not p.get("id"):
+                continue
+            cid = str(p["id"])
+            rec = dict(merged.get(cid, {}))
+            rec.update({k: v for k, v in p.items() if v is not None})
+            rec["id"] = cid
+            rec["card"] = mf_card
+            rec.setdefault("source_repo", repo_slug)
+            rec["source"] = "manifest"
+            rec["manifest_path"] = mf_path
+            rec["local_repo_root"] = repo_root
+            merged[cid] = rec
+            if cid not in order:
+                order.append(cid)
+
+    return [merged[cid] for cid in order], manifest_paths

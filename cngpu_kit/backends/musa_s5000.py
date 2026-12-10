@@ -200,6 +200,7 @@ def _probe_python_module_abi(module: str, pkg_hint: str) -> dict[str, Any]:
 
 class MusaS5000Backend(HardwareBackend):
     name = "musa_s5000"
+    card_id = "mtt_s5000"
     vendor = "Moore Threads"
     arch = "mp_31"
     visible_devices_env = "MUSA_VISIBLE_DEVICES"

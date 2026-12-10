@@ -737,5 +737,77 @@ class TestSelftestAndFix(unittest.TestCase):
         self.assertEqual(sum(d_exp["facts"]["experimental_counts"].values()), 4)
 
 
+class TestCapabilitiesAndCardLayout(unittest.TestCase):
+    def test_cap_search_show_and_check_builtin_s5000(self) -> None:
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            rc = main(["cap", "search", "batch camera", "--json"])
+        self.assertEqual(rc, EXIT_OK)
+        d = json.loads(buf.getvalue())
+        self.assertEqual(d["facts"]["card"], "mtt-s5000")
+        self.assertGreaterEqual(d["facts"]["count"], 1)
+        self.assertEqual(d["facts"]["capabilities"][0]["id"], "s5000-batch-camera")
+
+        buf_moe = io.StringIO()
+        with redirect_stdout(buf_moe):
+            rc_moe = main(["cap", "search", "--task", "gemm", "--json"])
+        self.assertEqual(rc_moe, EXIT_OK)
+        ids = {c["id"] for c in json.loads(buf_moe.getvalue())["facts"]["capabilities"]}
+        self.assertIn("s5000-bf16-gemm", ids)
+        self.assertIn("s5000-fp8-gemm", ids)
+
+        buf_show = io.StringIO()
+        with redirect_stdout(buf_show):
+            rc_show = main(["cap", "show", "s5000-fp8-gemm", "--json"])
+        self.assertEqual(rc_show, EXIT_OK)
+        cap = json.loads(buf_show.getvalue())["facts"]["capability"]
+        self.assertIn("gemm_fp8_blockwise_1x128x128", cap["snippet"])
+        self.assertIn("verify_release_12shapes.py", cap["verify_cmd"])
+
+        # Non-existent local module fails cap check cleanly with EXIT_ENV_FAIL
+        buf_chk = io.StringIO()
+        with redirect_stdout(buf_chk):
+            rc_chk = main(["cap", "check", "s5000-specserve", "--json"])
+        self.assertEqual(rc_chk, EXIT_ENV_FAIL)
+        self.assertFalse(json.loads(buf_chk.getvalue())["facts"]["ready"])
+
+    def test_cap_aggregates_cngpu_yaml_provides(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            repo_dir = Path(td) / "extra-s5000-pack"
+            (repo_dir / "ops").mkdir(parents=True)
+            (repo_dir / "ops" / "demo.py").write_text("x = 1\n", encoding="utf-8")
+            (repo_dir / "cngpu.yaml").write_text(
+                "\n".join([
+                    "schema_version: cngpu-manifest/v1",
+                    "name: extra-s5000-pack",
+                    "repo: https://github.com/cngpu/extra-s5000-pack",
+                    "hardware: mtt-s5000",
+                    "status: verified",
+                    "summary: Extra plugin pack.",
+                    "provides:",
+                    "  - id: s5000-demo-op",
+                    "    name: Demo Custom Op",
+                    "    tasks: [demo, custom-op]",
+                    "    repo_path: ops/demo.py",
+                    "    verify_cmd: python3 ops/demo.py",
+                ]),
+                encoding="utf-8",
+            )
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                rc = main(["cap", "search", "demo", "--manifest-dir", td, "--json"])
+            self.assertEqual(rc, EXIT_OK)
+            caps = json.loads(buf.getvalue())["facts"]["capabilities"]
+            self.assertEqual(caps[0]["id"], "s5000-demo-op")
+            self.assertEqual(caps[0]["source"], "manifest")
+            self.assertTrue(caps[0]["available"])
+
+            buf_chk = io.StringIO()
+            with redirect_stdout(buf_chk):
+                rc_chk = main(["cap", "check", "s5000-demo-op", "--manifest-dir", td, "--json"])
+            self.assertEqual(rc_chk, EXIT_OK)
+            self.assertTrue(json.loads(buf_chk.getvalue())["facts"]["ready"])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -35,6 +35,7 @@ class GPUInfo:
 
 class HardwareBackend(ABC):
     name: str
+    card_id: str = "mtt_s5000"
     vendor: str
     arch: str
     visible_devices_env: str

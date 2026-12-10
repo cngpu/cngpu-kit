@@ -1,64 +1,62 @@
 ---
 name: cngpu-s5000
-description: Operate, selftest, fix, profile, debug, and benchmark AI/LLM/robotics workloads on Moore Threads MTT S5000 (mp_31, MUSA 5.2+) using the unified `cngpu` agent-native CLI.
+description: Unified agent-native GPU infra CLI (`cngpu`) — discover reusable kernels/wheels (`cap`), run executable errata selftests (`selftest`), apply fixes (`fix`), lease GPUs (`run`), profile, and audit ELF binaries on Chinese domestic GPUs (first complete card pack: Moore Threads MTT S5000).
 ---
 
-# Using `cngpu-kit` on MTT S5000
+# Using `cngpu-kit` (Quick Intent Routing)
 
-Always pass `--json` when invoking `cngpu` from an agent. `cngpu` guarantees a structured JSON envelope (`status`, `exit_code`, `summary`, `facts`, `anomalies`, `next_actions`) — even on unhandled runtime exceptions (`main()` catches unexpected errors and emits `status: "fail", exit_code: 1` instead of a raw Python traceback).
+Always pass `--json` when invoking `cngpu` from an agent. Every command returns a bounded JSON envelope (`status`, `exit_code`, `summary`, `facts`, `anomalies`, `next_actions`) — even on unhandled exceptions (`main()` catches errors and emits `status: "fail", exit_code: 1`).
 
-## `doctor` Status / Severity / Exit-Code Contract
-- Any anomaly with `severity == "error"` → `status == "fail"` and `exit_code == 2` (`EXIT_ENV_FAIL`).
-- No `error`, at least one `severity == "warn"` → `status == "warn"` and `exit_code == 0`.
-- Only `info` or no anomalies → `status == "ok"` and `exit_code == 0`.
-- 0 detected GPUs emits `severity: "warn"` (`status: "warn"`, `exit_code: 0`) by default and `severity: "error"` (`status: "fail"`, `exit_code: 2`) with `--require-gpu`.
+| What you want to do | Commands |
+|---|---|
+| **1. Inspect the machine & SDK health** | `cngpu doctor --require-gpu --json` → `cngpu selftest --json` |
+| **2. Find reusable kernels / wheels (don't reinvent)** | `cngpu cap search "<task>" --json` → `cngpu cap show <id> --json` → `cngpu cap check <id> --json` |
+| **3. Hit an error / hang / NaN** | `cngpu kb match "<error>" --json` → `cngpu fix show/apply/verify <ID> --json` |
+| **4. Run GPU jobs, profile, audit `.mubin`, A/B bench** | `cngpu run --gpus 1` · `cngpu profile` · `cngpu inspect-elf --strict` · `cngpu bench-ab` · `cngpu verify-media` |
 
-## Standard Agent Closed Loop (`doctor → selftest → kb match → fix apply/verify → run → profile → bench-ab`)
+## Hard Contracts
 
-1. **Inspect host & capabilities first**:
+- **`doctor` consistency**: any `severity == "error"` → `status == "fail"` & `exit_code == 2`; no `error` with any `warn` → `status == "warn"` & `exit_code == 0`; else `status == "ok"` & `exit_code == 0`. (0 GPUs is `warn` by default, `error/fail/2` with `--require-gpu`.)
+- **`selftest` 4-state & calibration rule**: verdicts are strictly `present` | `absent` | `skipped` | `inconclusive` (`skipped` never implies `absent`). **`absent` is a positive claim that only a probe with recorded `calibrated_positive` evidence may make; any uncalibrated negative result is automatically downgraded to `inconclusive`.**
+
+## Standard Agent Loop on MTT S5000 (`mtt-s5000` Card Pack)
+
+1. **Inspect host & check which known errata are alive**:
    ```bash
    cngpu doctor --require-gpu --json
-   cngpu catalog --json
-   ```
-
-2. **Run executable errata selftest (check which known bugs are alive on this SDK)**:
-   ```bash
    cngpu run --gpus 1 --timeout 180 --json -- \
      cngpu selftest --diff baselines/s5000-musa520-2026-12.json --json
    ```
-   Verdicts are strictly 4-state: `present` | `absent` | `skipped` | `inconclusive` (`skipped` never implies `absent`).
-   **Calibration rule:** `absent` is a positive claim that only a probe with recorded `calibrated_positive` evidence may make; any uncalibrated negative result is automatically downgraded to `inconclusive`.
 
-3. **Match any error against the 21-entry S5000 KB & apply/verify executable fixes**:
+2. **Before writing custom kernels or tooling, search ready-made S5000 wheels**:
+   ```bash
+   cngpu cap search "batch camera" --json
+   cngpu cap search --task gemm --json
+   cngpu cap show s5000-fp8-gemm --json
+   cngpu cap check s5000-opt-runtime --json
+   ```
+   Covers all 9 `s5000-infra/kernels/` packages, `s5000_opt`, `s5000-sim-lab` (Warp wheel, 118,896 FPS `MusaBatchCamera`, MCCL RL, Replicator PBR, Viser), and community repos (`cycles_musa`, `commx_musa`, `deepinfer_musa`, `specserve_musa`).
+
+3. **Match errors & apply/verify executable fixes**:
    ```bash
    cngpu kb match "CUDA error 700" --json
    cngpu fix show S5000-MCC-006 --json
    cngpu fix verify S5000-MCC-006 --json
    cngpu fix apply S5000-LLM-001 --json -- python3 serve.py
    ```
-   For `s5000-infra` runtime optimizations & MUSA Graph budgeting:
+   For `s5000-infra` runtime hooks & MUSA Graph budgeting:
    ```bash
    cngpu opt check --json
    cngpu opt graph-budget --layers 48 --max-seqs 256 --json
    eval "$(cngpu opt enable --layers 48)"
    ```
 
-4. **Run GPU workloads safely through `cngpu run` (advisory flock lease + process-group reaper)**:
+4. **Run GPU workloads safely (`flock` lease + process-group reaper), profile, audit, benchmark**:
    ```bash
    cngpu run --gpus 1 --timeout 300 --json -- python3 train.py
-   cngpu run --gpus 1 --disable-egl --clean-warp-cache --timeout 300 --json -- python3 smoke.py
-   ```
-
-5. **Profile bottlenecks & audit compiled MUSA `.mubin` / `.fatbin` binaries**:
-   ```bash
    cngpu profile --top 15 --json -- bench.py
    cngpu inspect-elf /tmp/warp-cache --strict --json
-   ```
-
-6. **Verify optimizations (interleaved A/B) and headless renders/videos**:
-   ```bash
-   cngpu bench-ab --gpu-ids 7 --baseline "python3 run.py --v1" --candidate "python3 run.py --v2" \
-     --warmup 1 --iters 5 --metric-regex "fps=([0-9.]+)" --higher-is-better --json
+   cngpu bench-ab --gpu-ids 7 --baseline "python3 v1.py" --candidate "python3 v2.py" --json
    cngpu verify-media out/demo.mp4 out/hero.png --json
    ```
 

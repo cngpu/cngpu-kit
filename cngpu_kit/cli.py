@@ -9,6 +9,7 @@ import traceback
 from . import __version__
 from .backends import get_backend
 from .commands.bench_ab import format_bench_ab_human, run_bench_ab
+from .commands.cap import format_cap_human, run_cap_check, run_cap_search, run_cap_show
 from .commands.doctor import format_doctor_human, run_doctor
 from .commands.fix import format_fix_human, run_fix_apply, run_fix_show, run_fix_verify
 from .commands.inspect_elf import format_inspect_elf_human, run_inspect_elf
@@ -211,6 +212,29 @@ def build_parser() -> argparse.ArgumentParser:
     p_fv.add_argument("--skip-before", action="store_true", help="Skip baseline pre-check and only run with fix applied")
     p_fv.add_argument("--json", action="store_true", dest="as_json", default=argparse.SUPPRESS, help="Emit structured JSON envelope")
 
+    # 12. cap (per-card reusable capabilities & wheels)
+    p_cap = sub.add_parser("cap", help="Discover and check reusable kernels, wheels, and stacks for the current GPU card")
+    p_cap.add_argument("--json", action="store_true", dest="as_json", default=argparse.SUPPRESS, help="Emit structured JSON envelope")
+    cap_sub = p_cap.add_subparsers(dest="cap_cmd", required=True)
+
+    p_cs = cap_sub.add_parser("search", help="Search reusable capabilities by keyword or task tag")
+    p_cs.add_argument("query", nargs="?", default="", help="Optional keyword (e.g. 'batch camera', 'fp8', 'kv offload')")
+    p_cs.add_argument("--task", type=str, default=None, help="Filter by task tag (e.g. moe, gemm, vision, attention, rl)")
+    p_cs.add_argument("--installed", action="store_true", help="Only show capabilities available in the current environment")
+    p_cs.add_argument("--manifest-dir", type=Path, action="append", default=None, help="Additional directory/file to scan for cngpu.yaml")
+    p_cs.add_argument("--limit", type=int, default=20, help="Maximum capabilities to return")
+    p_cs.add_argument("--json", action="store_true", dest="as_json", default=argparse.SUPPRESS, help="Emit structured JSON envelope")
+
+    p_cshow = cap_sub.add_parser("show", help="Show install command, minimal code snippet, and verify command for a capability")
+    p_cshow.add_argument("cap_id", help="Capability ID (e.g. s5000-batch-camera, s5000-fp8-gemm)")
+    p_cshow.add_argument("--manifest-dir", type=Path, action="append", default=None, help="Additional directory/file to scan for cngpu.yaml")
+    p_cshow.add_argument("--json", action="store_true", dest="as_json", default=argparse.SUPPRESS, help="Emit structured JSON envelope")
+
+    p_cchk = cap_sub.add_parser("check", help="Verify whether a capability is importable or locally ready in this environment")
+    p_cchk.add_argument("cap_id", help="Capability ID (e.g. s5000-moe-fusion, s5000-warp-wheel)")
+    p_cchk.add_argument("--manifest-dir", type=Path, action="append", default=None, help="Additional directory/file to scan for cngpu.yaml")
+    p_cchk.add_argument("--json", action="store_true", dest="as_json", default=argparse.SUPPRESS, help="Emit structured JSON envelope")
+
     return parser
 
 
@@ -388,6 +412,22 @@ def _dispatch(args: argparse.Namespace, *, as_json: bool, compact: bool) -> int:
         else:
             resp = run_fix_verify(backend, args.kb_id, skip_before=args.skip_before)
         return _emit(resp, as_json=as_json, compact=compact, human_fn=format_fix_human)
+
+    if args.command == "cap":
+        if args.cap_cmd == "search":
+            resp = run_cap_search(
+                backend,
+                query=args.query,
+                task=args.task,
+                installed_only=args.installed,
+                manifest_dirs=args.manifest_dir,
+                limit=args.limit,
+            )
+        elif args.cap_cmd == "show":
+            resp = run_cap_show(backend, args.cap_id, manifest_dirs=args.manifest_dir)
+        else:
+            resp = run_cap_check(backend, args.cap_id, manifest_dirs=args.manifest_dir)
+        return _emit(resp, as_json=as_json, compact=compact, human_fn=format_cap_human)
 
     return EXIT_ERROR
 
