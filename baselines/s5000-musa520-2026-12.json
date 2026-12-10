@@ -136,12 +136,16 @@
       "sglang": "0.0.0.dev12939+gcf872e688.d20260805",
       "warp_lang": null,
       "s5000_infer_opt": "0.3.0"
+    },
+    "probe_envs": {
+      "default": "llm-serving-venv (/root/.virtualenvs/sglang-default/bin/python)",
+      "S5000-SIM-001": "robotics-warp-venv (warp-lang==1.21.0.dev0+musa52.mp31)"
     }
   },
   "counts": {
     "present": 9,
-    "absent": 0,
-    "skipped": 11,
+    "absent": 1,
+    "skipped": 10,
     "inconclusive": 1
   },
   "results": [
@@ -400,10 +404,16 @@
       "kb_id": "S5000-SIM-001",
       "suite": "runtime",
       "kind": "micro",
-      "verdict": "skipped",
-      "elapsed_ms": 18.46,
-      "detail": "warp or GPU unavailable in current Python.",
-      "evidence": {},
+      "verdict": "absent",
+      "elapsed_ms": 559.7,
+      "detail": "Warp MUSA RSS stayed flat (+0.0 MiB over 50 fixed-size alloc cycles; disable=0 rss0=313.8 rss1=313.8 delta=0.0).",
+      "evidence": {
+        "rc": 0,
+        "timed_out": false,
+        "rss_delta_mb": 0.0,
+        "warp_lang": "1.21.0.dev0+musa52.mp31",
+        "probe_env": "robotics-warp-venv"
+      },
       "title": "Warp MUSA mempool causes ~35 MB/iter long-run growth; disabling it adds +39.5% FPS",
       "source_repo": "cngpu/s5000-sim-lab",
       "verified_by": "local-hw"

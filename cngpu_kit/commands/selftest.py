@@ -119,6 +119,48 @@ def diff_selftest_matrices(baseline: dict[str, Any], current: dict[str, Any]) ->
     }
 
 
+def run_experimental_entry_probe(entry: dict[str, Any]) -> ProbeResult | None:
+    """Run an entry's optional experimental_impl probe (excluded from main matrix counts)."""
+    kb_id = str(entry.get("id", "UNKNOWN"))
+    probe_spec = entry.get("probe") or {}
+    impl = probe_spec.get("experimental_impl")
+    if not impl:
+        return None
+    timeout_s = min(max(float(probe_spec.get("experimental_timeout_s") or 25.0), 1.0), 30.0)
+    fn = get_probe(str(impl))
+    if fn is None:
+        return ProbeResult(
+            kb_id=kb_id,
+            suite="experimental",
+            kind="experimental",
+            verdict=VERDICT_SKIPPED,
+            elapsed_ms=0.0,
+            detail=f"Experimental probe `{impl}` is not registered in this build.",
+        )
+    t0 = time.monotonic()
+    try:
+        res = fn(entry, timeout_s)
+        if not isinstance(res, ProbeResult):
+            return ProbeResult(
+                kb_id=kb_id,
+                suite="experimental",
+                kind="experimental",
+                verdict=VERDICT_INCONCLUSIVE,
+                elapsed_ms=(time.monotonic() - t0) * 1000.0,
+                detail=f"Experimental probe `{impl}` returned unexpected object: {type(res).__name__}",
+            )
+        return res
+    except Exception as exc:
+        return ProbeResult(
+            kb_id=kb_id,
+            suite="experimental",
+            kind="experimental",
+            verdict=VERDICT_INCONCLUSIVE,
+            elapsed_ms=(time.monotonic() - t0) * 1000.0,
+            detail=f"Experimental probe `{impl}` raised {type(exc).__name__}: {exc}",
+        )
+
+
 def run_selftest(
     backend: HardwareBackend,
     *,
@@ -127,6 +169,7 @@ def run_selftest(
     out_path: Path | None = None,
     diff_path: Path | None = None,
     fail_on_regression: bool = False,
+    experimental: bool = False,
 ) -> AgentResponse:
     timer = Timer()
     entries = load_errata()
@@ -173,13 +216,35 @@ def run_selftest(
         row["verified_by"] = entry.get("verified_by", "")
         results.append(row)
 
-    snapshot = {
+    experimental_results: list[dict[str, Any]] = []
+    experimental_counts = {
+        VERDICT_PRESENT: 0,
+        VERDICT_ABSENT: 0,
+        VERDICT_SKIPPED: 0,
+        VERDICT_INCONCLUSIVE: 0,
+    }
+    if experimental:
+        exp_pool = selected if wanted_ids else entries
+        for entry in exp_pool:
+            exp_res = run_experimental_entry_probe(entry)
+            if exp_res is None:
+                continue
+            experimental_counts[exp_res.verdict] += 1
+            erow = exp_res.to_dict()
+            erow["experimental_impl"] = (entry.get("probe") or {}).get("experimental_impl")
+            erow["title"] = entry.get("title", "")
+            experimental_results.append(erow)
+
+    snapshot: dict[str, Any] = {
         "schema_version": "cngpu-selftest/v1",
         "backend": backend.name,
         "environment": environment,
         "counts": counts,
         "results": results,
     }
+    if experimental:
+        snapshot["experimental_counts"] = experimental_counts
+        snapshot["experimental"] = experimental_results
 
     artifacts: list[dict[str, str]] = []
     if out_path is not None:
@@ -251,6 +316,9 @@ def run_selftest(
         "counts": counts,
         "results": results,
     }
+    if experimental:
+        facts["experimental_counts"] = experimental_counts
+        facts["experimental"] = experimental_results
     if diff_report is not None:
         facts["diff"] = diff_report
 
@@ -287,6 +355,16 @@ def format_selftest_human(resp: AgentResponse) -> str:
         lines.append(
             f"{r['kb_id']:<16} {r['suite']:<9} {r['kind']:<7} {r['verdict']:<13} {r['elapsed_ms']:>7.1f}  {detail}"
         )
+    exp_rows = f.get("experimental")
+    if exp_rows:
+        lines.append("Experimental probes (excluded from main counts):")
+        for r in exp_rows:
+            detail = str(r.get("detail", ""))
+            if len(detail) > 64:
+                detail = detail[:61] + "..."
+            lines.append(
+                f"  {r['kb_id']:<14} {r['experimental_impl']:<28} {r['verdict']:<13} {r['elapsed_ms']:>7.1f}  {detail}"
+            )
     diff = f.get("diff")
     if diff:
         lines.append(

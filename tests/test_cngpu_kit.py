@@ -660,8 +660,40 @@ class TestSelftestAndFix(unittest.TestCase):
         snap = json.loads(snap_path.read_text(encoding="utf-8"))
         self.assertEqual(snap["schema_version"], "cngpu-selftest/v1")
         self.assertEqual(snap["environment"]["driver_version"], "5.2.0-server")
+        self.assertIn("probe_envs", snap["environment"])
         self.assertEqual(len(snap["results"]), 21)
         self.assertGreaterEqual(snap["counts"]["present"], 8)
+        self.assertEqual(sum(snap["counts"].values()), 21)
+
+    def test_selftest_experimental_probes_isolated_from_main_counts(self) -> None:
+        from cngpu_kit.probes import get_probe
+
+        expected_exp = {
+            "S5000-MCC-001": "micro_mcc_noninlined_bool",
+            "S5000-MCC-003": "micro_mcc_reg240_spill",
+            "S5000-MCC-004": "micro_mcc_early_inline_sroa",
+        }
+        for impl in expected_exp.values():
+            self.assertIsNotNone(get_probe(impl))
+
+        # Default selftest must NOT include experimental block
+        buf_def = io.StringIO()
+        with redirect_stdout(buf_def):
+            rc_def = main(["selftest", "--suite", "static", "--json"])
+        self.assertEqual(rc_def, EXIT_OK)
+        d_def = json.loads(buf_def.getvalue())
+        self.assertNotIn("experimental", d_def["facts"])
+
+        # --experimental runs all 3 probes in separate `experimental` block without changing main counts
+        buf_exp = io.StringIO()
+        with redirect_stdout(buf_exp):
+            rc_exp = main(["selftest", "--suite", "static", "--experimental", "--json"])
+        self.assertEqual(rc_exp, EXIT_OK)
+        d_exp = json.loads(buf_exp.getvalue())
+        self.assertEqual(d_exp["facts"]["counts"], d_def["facts"]["counts"])
+        exp_map = {r["kb_id"]: r["experimental_impl"] for r in d_exp["facts"]["experimental"]}
+        self.assertEqual(exp_map, expected_exp)
+        self.assertEqual(sum(d_exp["facts"]["experimental_counts"].values()), 3)
 
 
 if __name__ == "__main__":

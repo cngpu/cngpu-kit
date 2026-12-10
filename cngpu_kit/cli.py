@@ -186,6 +186,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_st.add_argument("--out", type=Path, default=None, help="Save baseline version matrix JSON snapshot to file")
     p_st.add_argument("--diff", type=Path, default=None, help="Compare current matrix against a baseline JSON snapshot")
     p_st.add_argument("--fail-on-regression", action="store_true", help="Exit 3 if any errata regressed (absent -> present)")
+    p_st.add_argument("--experimental", action="store_true", help="Also run uncalibrated experimental probes in a separate block (excluded from main counts)")
     p_st.add_argument("--json", action="store_true", dest="as_json", default=argparse.SUPPRESS, help="Emit structured JSON envelope")
 
     # 11. fix (executable remediation)
@@ -365,6 +366,7 @@ def _dispatch(args: argparse.Namespace, *, as_json: bool, compact: bool) -> int:
             out_path=args.out,
             diff_path=args.diff,
             fail_on_regression=args.fail_on_regression,
+            experimental=args.experimental,
         )
         return _emit(resp, as_json=as_json, compact=compact, human_fn=format_selftest_human)
 

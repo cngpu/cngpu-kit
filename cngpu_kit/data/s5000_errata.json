@@ -307,6 +307,8 @@
         "kind": "none",
         "suite": "none",
         "impl": null,
+        "experimental_impl": "micro_mcc_noninlined_bool",
+        "experimental_timeout_s": 25,
         "timeout_s": 0,
         "positive_signal": "Complex multi-path i1 return miscompilation did not trigger in a <40-line synthetic kernel; use `cngpu inspect-elf --strict` to statically catch NONINLINED_BOOL_* on real .mubin outputs"
       },
@@ -359,6 +361,8 @@
         "kind": "none",
         "suite": "none",
         "impl": null,
+        "experimental_impl": "micro_mcc_reg240_spill",
+        "experimental_timeout_s": 25,
         "timeout_s": 0,
         "positive_signal": "Requires complex kernel saturating temp_regs=240 with >0 B private spill; use `cngpu inspect-elf --strict` to detect REG240_SPILL_FAULT on compiled binaries"
       },
@@ -386,6 +390,8 @@
         "kind": "none",
         "suite": "none",
         "impl": null,
+        "experimental_impl": "micro_mcc_early_inline_sroa",
+        "experimental_timeout_s": 25,
         "timeout_s": 0,
         "positive_signal": "SROAPass explosion requires Warp-scale nested struct allocas (e.g. mujoco_warp collision_flex / ccd_kernel); use `cngpu fix show S5000-MCC-004` for build flags"
       },
