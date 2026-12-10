@@ -7,36 +7,40 @@ import re
 from typing import Any
 
 from ..backends.base import HardwareBackend
+from ..data_store import load_card_record, load_card_subfile, normalize_card_id
 from ..manifests import build_dynamic_catalog
 from ..schema import EXIT_ERROR, EXIT_OK, AgentResponse, Timer
 
-_DATA_DIR = Path(__file__).resolve().parent.parent / "data"
-
-
-def _card_data_path(filename: str, card_id: str = "mtt_s5000") -> Path:
-    norm = card_id.strip().lower().replace("-", "_")
-    cand = _DATA_DIR / norm / filename
-    if cand.is_file():
-        return cand
-    return _DATA_DIR / "mtt_s5000" / filename
-
 
 def load_errata(card_id: str = "mtt_s5000") -> list[dict[str, Any]]:
-    path = _card_data_path("errata.json", card_id=card_id)
-    data = json.loads(path.read_text(encoding="utf-8"))
+    data = load_card_subfile(card_id, "errata.json")
+    if data is None:
+        return []
     return list(data.get("entries", []))
 
 
 def load_catalog(card_id: str = "mtt_s5000") -> dict[str, Any]:
-    path = _card_data_path("catalog.json", card_id=card_id)
-    return json.loads(path.read_text(encoding="utf-8"))
+    """Build catalog view directly from unified `cngpu-data` `cards/<card-id>.json`."""
+    rec = load_card_record(card_id)
+    cid = str(rec.get("id") or normalize_card_id(card_id))
+    return {
+        "card": {
+            "id": cid,
+            "vendor": rec.get("vendorEn") or rec.get("vendor", ""),
+            "vendor_zh": rec.get("vendor", ""),
+            "model": rec.get("model", ""),
+            "arch": rec.get("arch", ""),
+        },
+        "portal": f"https://cngpu.org/#{cid}",
+        "projects": list(rec.get("projects") or []),
+        "upstream": list(rec.get("upstream") or []),
+    }
 
 
 def load_capabilities(card_id: str = "mtt_s5000") -> list[dict[str, Any]]:
-    path = _card_data_path("capabilities.json", card_id=card_id)
-    if not path.is_file():
+    data = load_card_subfile(card_id, "capabilities.json")
+    if data is None:
         return []
-    data = json.loads(path.read_text(encoding="utf-8"))
     return list(data.get("capabilities", []))
 
 

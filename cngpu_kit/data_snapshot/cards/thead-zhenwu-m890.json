@@ -1,0 +1,94 @@
+{
+  "id": "thead-zhenwu-m890",
+  "vendor": "平头哥",
+  "vendorEn": "T-Head",
+  "model": "真武 M890",
+  "arch": "SAIL · ppu_15",
+  "projects": [
+    {
+      "name": "vllm-sail",
+      "repo": "https://github.com/vllm-project/vllm-sail",
+      "maintainers": [
+        "vllm-project"
+      ],
+      "status": "verified",
+      "verifiedAt": "2026-12-06",
+      "summary": "vLLM 社区维护的真武 PPU 硬件插件，已收进 vLLM 官方组织，装上即可用 vLLM 标准接口部署。",
+      "scope": [
+        "推理服务",
+        "量化"
+      ],
+      "frameworks": [
+        "vLLM"
+      ],
+      "highlights": [
+        "支持真武 810E（ppu_10）与 M890（ppu_15）",
+        "稀疏 FlashMLA，含 FP8 稠密 decode 与可选的 fused norm-rope",
+        "加载时在线量化：fp8-to-int8、bf16-to-int8、fp8-to-bf16",
+        "覆盖 BF16/FP16、INT8、FP8、MXFP8 模拟、MXFP4 与部分 INT4 路径"
+      ]
+    }
+  ],
+  "upstream": [
+    {
+      "name": "actlize",
+      "repo": "https://github.com/t-head/actlize",
+      "summary": "CUTLASS 3.6.0 的 PPU 重制版，M890（ppu_15）与 810E 共用这套 GEMM 模板。",
+      "scope": [
+        "算子模板",
+        "GEMM"
+      ]
+    },
+    {
+      "name": "pytorch-for-sail",
+      "repo": "https://github.com/t-head/pytorch-for-sail",
+      "summary": "真武 PPU 版 PyTorch，与 810E 共用同一套 SAIL 软件栈。",
+      "scope": [
+        "PyTorch 后端"
+      ]
+    },
+    {
+      "name": "sail-train-recipes (verl / slime)",
+      "repo": "https://github.com/flytiger-eco/sail-train-recipes",
+      "summary": "FlyTiger 生态公开的 8× M890 共置 Megatron 训练 + SGLang rollout GRPO 配方（verl #29 / slime #22）。",
+      "scope": [
+        "RL",
+        "训练"
+      ]
+    },
+    {
+      "name": "miles-for-sail",
+      "repo": "https://github.com/flytiger-eco/miles-for-sail",
+      "summary": "Miles 强化学习框架的真武 SAIL 适配分支与上游 PR #4992。",
+      "scope": [
+        "RL"
+      ]
+    },
+    {
+      "name": "ROLL",
+      "repo": "https://github.com/alibaba/ROLL",
+      "summary": "阿里开源 RL 框架，支持真武 PPU HGGC 运行时与 SDK 2.2.0 适配。",
+      "scope": [
+        "RL"
+      ]
+    },
+    {
+      "name": "Mooncake (USE_BAREX)",
+      "repo": "https://github.com/kvcache-ai/Mooncake",
+      "summary": "上游已合入 accl-barex 传输后端（#1045），配合 vllm-sail / sglang-for-sail 支撑跨节点 PD 分离。",
+      "scope": [
+        "KV Cache",
+        "PD 分离"
+      ]
+    },
+    {
+      "name": "gpuworks (PPU PD)",
+      "repo": "https://github.com/flitai-io/gpuworks",
+      "summary": "开源多卡/跨节点 PD 分离部署配方，包含 vLLM/SGLang 在 PPU 上的 Mooncake RoCE 与同机 IPC 集成。",
+      "scope": [
+        "PD 分离",
+        "推理服务"
+      ]
+    }
+  ]
+}

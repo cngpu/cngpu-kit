@@ -1,0 +1,31 @@
+{
+  "schema_version": "cngpu-cards-index/v1",
+  "cards": [
+    "mtt-s5000",
+    "mtt-s4000",
+    "mtt-s80",
+    "ascend-910b",
+    "ascend-910c",
+    "ascend-950",
+    "atlas-300i-duo",
+    "ascend-910a",
+    "mlu590",
+    "mlu370",
+    "dcu-bw1000",
+    "dcu-k100",
+    "dcu-z100",
+    "dcu-z100l",
+    "metax-c500",
+    "metax-n260",
+    "biren-br100",
+    "iluvatar-bi150",
+    "iluvatar-mr100",
+    "enflame-t20",
+    "enflame-i20",
+    "kunlunxin-p800",
+    "kunlunxin-r200",
+    "thead-zhenwu-810e",
+    "thead-zhenwu-m890",
+    "thead-hanguang800"
+  ]
+}

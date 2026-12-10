@@ -1,0 +1,43 @@
+{
+  "id": "dcu-z100",
+  "vendor": "海光",
+  "vendorEn": "Hygon",
+  "model": "DCU Z100",
+  "arch": "DTK · 类 ROCm",
+  "projects": [
+    {
+      "name": "z100-vllm",
+      "repo": "https://github.com/sibadaaa/z100-vllm",
+      "maintainers": [
+        "sibadaaa"
+      ],
+      "status": "verified",
+      "verifiedAt": "2026-12-08",
+      "summary": "专为海光 DCU Z100/Z100L（gfx906）优化的 LLM 推理引擎：MTP 投机解码、FULL decode 图捕获、int8 KV 与前缀缓存。",
+      "scope": [
+        "推理加速",
+        "融合算子",
+        "投机解码",
+        "KV Cache"
+      ],
+      "frameworks": [
+        "vLLM",
+        "PyTorch"
+      ],
+      "highlights": [
+        "Qwen3.8-27B-FP8，4×gfx906，TP=4，MTP k=2；DTK 26.04 + torch 2.11.0+das + 自编 Triton 3.6",
+        "7.5k 单流 ≈51–52 t/s（MTP k=2，引擎生成段）；128k ≈50 t/s（131k 实测 50.65）；131k 冷 TTFT 203 s"
+      ],
+      "links": [
+        {
+          "label": "项目地址",
+          "url": "https://github.com/sibadaaa/z100-vllm"
+        },
+        {
+          "label": "部署手册",
+          "url": "https://github.com/sibadaaa/z100-vllm/blob/gfx906/main/DEPLOY.md"
+        }
+      ]
+    }
+  ]
+}

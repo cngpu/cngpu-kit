@@ -128,12 +128,12 @@ class TestKBAndCatalog(unittest.TestCase):
         m_tex = match_errata("cuTexObjectCreate 4K EXR pitch 65408")
         self.assertEqual(m_tex[0]["id"], "S5000-TEX-001")
 
-    def test_catalog_contains_six_verified_projects(self) -> None:
+    def test_catalog_contains_all_verified_s5000_projects(self) -> None:
         cat = load_catalog()
         names = {p["name"] for p in cat["projects"]}
         self.assertEqual(
             names,
-            {"s5000-infra", "s5000-sim-lab", "cycles_musa", "commx_musa", "deepinfer_musa", "specserve_musa"},
+            {"s5000-infra", "s5000-sim-lab", "cycles_musa", "commx_musa", "deepinfer_musa", "specserve_musa", "cngpu-kit"},
         )
 
 
@@ -155,7 +155,9 @@ class TestCLIContract(unittest.TestCase):
     def test_catalog_filter(self) -> None:
         rc, data = self._run_cli(["catalog", "--framework", "Warp", "--json"])
         self.assertEqual(rc, EXIT_OK)
-        self.assertEqual([p["name"] for p in data["facts"]["projects"]], ["s5000-sim-lab"])
+        names = [p["name"] for p in data["facts"]["projects"]]
+        self.assertIn("s5000-sim-lab", names)
+        self.assertIn("cngpu-kit", names)
 
     def test_kb_show(self) -> None:
         rc, data = self._run_cli(["kb", "show", "S5000-SIM-001", "--json"])
@@ -655,7 +657,10 @@ class TestSelftestAndFix(unittest.TestCase):
         self.assertEqual(d2["facts"]["stdout_tail"].strip(), "disable")
 
     def test_archived_s5000_baseline_snapshot_valid(self) -> None:
-        snap_path = Path(__file__).resolve().parent.parent / "baselines" / "s5000-musa520-2026-12.json"
+        snap_path = (
+            Path(__file__).resolve().parent.parent
+            / "cngpu_kit" / "data_snapshot" / "baselines" / "mtt-s5000" / "musa520-2026-12-spyzss.json"
+        )
         self.assertTrue(snap_path.is_file())
         snap = json.loads(snap_path.read_text(encoding="utf-8"))
         self.assertEqual(snap["schema_version"], "cngpu-selftest/v1")
@@ -909,7 +914,10 @@ class TestMultiCardPacks(unittest.TestCase):
     def test_archived_zhenwu810e_baseline_snapshot_and_ppu_smi_parser(self) -> None:
         from cngpu_kit.backends.ppu_810e import _parse_ppu_smi_q
 
-        snap_path = Path(__file__).resolve().parent.parent / "baselines" / "zhenwu810e-ppusdk200-2026-12.json"
+        snap_path = (
+            Path(__file__).resolve().parent.parent
+            / "cngpu_kit" / "data_snapshot" / "baselines" / "thead-zhenwu-810e" / "ppusdk200-2026-12-spyzss.json"
+        )
         self.assertTrue(snap_path.is_file())
         snap = json.loads(snap_path.read_text(encoding="utf-8"))
         self.assertEqual(snap["schema_version"], "cngpu-selftest/v1")
@@ -1017,6 +1025,37 @@ class TestCapabilitySchemaAndGuard(unittest.TestCase):
         self.assertIn("s5000-guard-bf16-gemm", ids)
         self.assertIn("s5000-guard-moe-fusion", ids)
         self.assertIn("s5000-guard-batch-camera", ids)
+
+    def test_data_status_and_local_update(self) -> None:
+        from unittest import mock
+        from cngpu_kit.data_store import BUNDLED_SNAPSHOT_DIR, update_data_cache
+
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            rc = main(["data", "status", "--json"])
+        self.assertEqual(rc, EXIT_OK)
+        d = json.loads(buf.getvalue())
+        self.assertEqual(d["facts"]["source_repo"], "cngpu/cngpu-data")
+        self.assertEqual(d["facts"]["counts"]["cards"], 26)
+        self.assertEqual(d["facts"]["counts"]["errata"], 48)
+        self.assertEqual(d["facts"]["counts"]["capabilities"], 36)
+        self.assertNotEqual(d["facts"]["commit"], "unknown")
+
+        with tempfile.TemporaryDirectory() as td:
+            target = Path(td) / "cache"
+            meta = update_data_cache(ref="test-ref", source=BUNDLED_SNAPSHOT_DIR, target_dir=target)
+            self.assertEqual(meta["ref"], "test-ref")
+            self.assertTrue((target / "cards" / "index.json").is_file())
+            self.assertTrue((target / "_snapshot.json").is_file())
+            with mock.patch("cngpu_kit.data_store.USER_CACHE_DIR", target), \
+                 mock.patch("cngpu_kit.commands.data_cmd.USER_CACHE_DIR", target):
+                buf2 = io.StringIO()
+                with redirect_stdout(buf2):
+                    rc2 = main(["data", "status", "--json"])
+                self.assertEqual(rc2, EXIT_OK)
+                d2 = json.loads(buf2.getvalue())
+                self.assertEqual(d2["facts"]["active_source"], "user-cache")
+                self.assertEqual(d2["facts"]["ref"], "test-ref")
 
 
 if __name__ == "__main__":

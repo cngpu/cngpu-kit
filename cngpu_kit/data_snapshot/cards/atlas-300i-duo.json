@@ -1,0 +1,29 @@
+{
+  "id": "atlas-300i-duo",
+  "vendor": "华为昇腾",
+  "vendorEn": "Huawei Ascend",
+  "model": "Atlas 300I Duo",
+  "arch": "CANN · 推理卡",
+  "projects": [
+    {
+      "name": "vllm-ascend",
+      "repo": "https://github.com/vllm-project/vllm-ascend",
+      "maintainers": [
+        "vllm-project"
+      ],
+      "status": "verified",
+      "verifiedAt": "2026-12-05",
+      "summary": "vLLM 社区维护的昇腾硬件插件，也是 vLLM 官方推荐的昇腾接入方式，装上插件后用 vLLM 的标准接口部署。",
+      "scope": [
+        "推理服务"
+      ],
+      "frameworks": [
+        "vLLM"
+      ],
+      "highlights": [
+        "支持 Atlas 800I A2 / A3、Atlas 300I Duo、Ascend 950PR / 950DT",
+        "2026-10 发布 v0.30.0 正式版"
+      ]
+    }
+  ]
+}

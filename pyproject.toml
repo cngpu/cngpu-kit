@@ -21,4 +21,4 @@ cngpu = "cngpu_kit.cli:main"
 include = ["cngpu_kit*"]
 
 [tool.setuptools.package-data]
-cngpu_kit = ["data/*.json", "data/*/*.json"]
+cngpu_kit = ["data_snapshot/*.json", "data_snapshot/*/*.json", "data_snapshot/*/*/*.json"]

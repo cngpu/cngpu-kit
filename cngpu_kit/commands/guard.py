@@ -18,9 +18,9 @@ import time
 from typing import Any, Callable
 
 from ..backends.base import HardwareBackend
+from ..data_store import load_card_subfile
 from ..probes.base import collect_environment
 from ..schema import EXIT_CHECK_FAIL, EXIT_ERROR, EXIT_OK, AgentResponse, Timer
-from .kb import _DATA_DIR
 
 GUARD_PASS = "pass"
 GUARD_FAIL = "fail"
@@ -71,11 +71,9 @@ def register_guard(impl_name: str) -> Callable[[GuardFn], GuardFn]:
 
 
 def load_guards(card_id: str = "mtt_s5000") -> list[dict[str, Any]]:
-    norm = card_id.strip().lower().replace("-", "_")
-    path = _DATA_DIR / norm / "guards.json"
-    if not path.is_file():
+    data = load_card_subfile(card_id, "guards.json")
+    if data is None:
         return []
-    data = json.loads(path.read_text(encoding="utf-8"))
     return list(data.get("guards", []))
 
 

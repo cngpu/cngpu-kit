@@ -1,0 +1,18 @@
+{
+  "id": "ascend-910a",
+  "vendor": "华为昇腾",
+  "vendorEn": "Huawei Ascend",
+  "model": "Ascend 910A",
+  "arch": "CANN · Atlas A1",
+  "projects": [],
+  "upstream": [
+    {
+      "name": "torch_npu",
+      "repo": "https://github.com/Ascend/pytorch",
+      "summary": "昇腾官方的 PyTorch 适配插件（TorchNPU），让 PyTorch 直接调用昇腾 NPU，是昇腾上 PyTorch 生态的底座。",
+      "scope": [
+        "PyTorch 后端"
+      ]
+    }
+  ]
+}

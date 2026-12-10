@@ -22,21 +22,20 @@ It answers the three core questions an AI coding agent faces on a domestic GPU s
 
 ## Architecture: Common Core + Per-Card Packs
 
+> **Single Source of Truth**: All card metadata, errata, capabilities, performance guards, and live-silicon baselines are maintained in **[`cngpu/cngpu-data`](https://github.com/cngpu/cngpu-data)**. `cngpu-kit` bundles an offline snapshot (`cngpu_kit/data_snapshot/`) for air-gapped GPU servers — **do not edit `cngpu_kit/data_snapshot/` directly; submit all data PRs to `cngpu/cngpu-data`** and pull updates with `cngpu data update`.
+
 ```text
 cngpu_kit/
 ├── cli.py, schema.py, manifests.py     # Common core: --json envelope, exit codes, cngpu.yaml discovery
-├── commands/                           # Common commands: cap, kb, selftest, fix, doctor, run, profile, inspect-elf, bench-ab, verify-media, opt, catalog
+├── data_store.py                       # Resolves $CNGPU_DATA_DIR -> ~/.cache/cngpu-kit/data -> data_snapshot/
+├── commands/                           # cap, kb, selftest, fix, guard, data, doctor, run, profile, inspect-elf, bench-ab, verify-media, opt, catalog
 ├── backends/                           # Auto-detected or --card selected hardware backends
 │   ├── base.py                         # Pluggable HardwareBackend interface
 │   ├── musa_s5000.py                   # Moore Threads MTT S5000 (mp_31) — delegates to s5000_opt
 │   ├── ppu_810e.py                     # Alibaba T-Head Zhenwu 810E (ppu_10) — delegates to ppu_opt
 │   ├── musa_s4000.py                   # Moore Threads MTT S4000 (mp_22)
 │   └── hygon_dcu.py                    # Hygon DCU Z100/Z100L (gfx906 / DTK 26.04)
-├── data/
-│   ├── mtt_s5000/{capabilities,errata,catalog}.json
-│   ├── thead_zhenwu_810e/{capabilities,errata,catalog}.json
-│   ├── mtt_s4000/{capabilities,errata,catalog}.json
-│   └── dcu_z100/{capabilities,errata,catalog}.json
+├── data_snapshot/                      # GENERATED offline snapshot synced from cngpu/cngpu-data (DO NOT EDIT HERE)
 └── probes/                             # Executable static & micro probes (`static`, `mcc`, `runtime`, `ppu_probes`)
 ```
 
@@ -57,9 +56,11 @@ cngpu --card ppu cap search "int8" --json
 cngpu --card s4000 kb match "block-size 16" --json
 cngpu --card dcu kb list --json
 
-# 2. Run executable errata selftest (S5000 live-calibrated baseline diff / PPU 6-probe check):
+# 2. Check/update synced cngpu-data snapshot & run executable errata selftest:
+cngpu data status --json
+cngpu data update --json
 cngpu run --gpus 1 --timeout 180 --json -- \
-  cngpu selftest --diff baselines/s5000-musa520-2026-12.json --fail-on-regression --json
+  cngpu selftest --diff cngpu_kit/data_snapshot/baselines/mtt-s5000/musa520-2026-12-spyzss.json --fail-on-regression --json
 cngpu --card ppu selftest --json
 ```
 
@@ -79,7 +80,7 @@ When `s5000-infra` (`s5000_opt`) is installed in the same Python environment, `c
 
 ## Live Errata Baseline on MTT S5000 (`MUSA 5.2.0-server`, Dec 2026)
 
-Archived snapshot: [`baselines/s5000-musa520-2026-12.json`](baselines/s5000-musa520-2026-12.json) (**14.6 s**, `9 present / 0 absent / 10 skipped / 2 inconclusive`, 0 MiB leftover VRAM; `S5000-SIM-001` stitched from the `warp-lang==1.21.0.dev0+musa52.mp31` robotics venv as noted in `environment.probe_envs`).
+Archived snapshot in `cngpu/cngpu-data`: [`baselines/mtt-s5000/musa520-2026-12-spyzss.json`](https://github.com/cngpu/cngpu-data/blob/main/baselines/mtt-s5000/musa520-2026-12-spyzss.json) (**14.6 s**, `9 present / 0 absent / 10 skipped / 2 inconclusive`, 0 MiB leftover VRAM; `S5000-SIM-001` stitched from the `warp-lang==1.21.0.dev0+musa52.mp31` robotics venv as noted in `environment.probe_envs`).
 
 **Strict calibration invariant**: `skipped` is never folded into `absent`, and only probes with recorded `calibrated_positive` evidence may emit `absent` — uncalibrated negatives are automatically downgraded to `inconclusive`.
 
@@ -102,7 +103,7 @@ Archived snapshot: [`baselines/s5000-musa520-2026-12.json`](baselines/s5000-musa
 
 ## Live Errata Baseline on Zhenwu 810E PPU (`PPU_SDK 2.0.0-715aa1`, Dec 2026)
 
-Archived snapshot: [`baselines/zhenwu810e-ppusdk200-2026-12.json`](baselines/zhenwu810e-ppusdk200-2026-12.json) (**6.9 s**, `3 present / 1 absent / 4 skipped / 2 inconclusive`, live idle `PPU-ZW810E` `Driver 2.1.0-ra1f23041713` / `HGGC 13.0` / `torch 2.6.0`, auto-detected by `cngpu --card auto`).
+Archived snapshot in `cngpu/cngpu-data`: [`baselines/thead-zhenwu-810e/ppusdk200-2026-12-spyzss.json`](https://github.com/cngpu/cngpu-data/blob/main/baselines/thead-zhenwu-810e/ppusdk200-2026-12-spyzss.json) (**6.9 s**, `3 present / 1 absent / 4 skipped / 2 inconclusive`, live idle `PPU-ZW810E` `Driver 2.1.0-ra1f23041713` / `HGGC 13.0` / `torch 2.6.0`, auto-detected by `cngpu --card auto`).
 
 | KB ID | Suite | Live Verdict (`PPU_SDK 2.0.0`) | Runtime | Notes / Calibration |
 |---|---|---|---:|---|
@@ -141,6 +142,7 @@ cngpu run --gpus 1 --timeout 120 --json -- cngpu cap check s5000-moe-fusion --wi
 |---|---|
 | **`cngpu cap {search,show,check} [--with-guard] --json`** | Find reusable per-card kernels/wheels by task, check live local availability, and optionally gate against calibrated performance baselines. |
 | **`cngpu guard {list,run} [--id ...] [--cap ...] [--degraded] --json`** | Run calibrated 4-state (`pass`/`fail`/`skipped`/`inconclusive`) performance & accuracy regression guards backed by `results/*.json`. |
+| **`cngpu data {status,update} [--ref REF] --json`** | Show active `cngpu/cngpu-data` snapshot version/commit or pull the latest data into `~/.cache/cngpu-kit/data`. |
 | **`cngpu selftest [--suite ...] [--experimental] [--out f] [--diff base.json] --json`** | Run executable errata probes, emit a 4-state SDK version matrix, and diff across driver/MUSA upgrades. |
 | **`cngpu fix {show,apply,verify} <ID> [--patch-target DIR] [-- cmd...] --json`** | Show or apply executable `env` / `build_flags` / git patches, and verify `present → absent`. |
 | **`cngpu doctor [--quick] [--require-gpu] --json`** | Delegates to `s5000_opt.doctor` when installed (builtin stdlib fallback). Consistent severity/status/exit-code contract. |

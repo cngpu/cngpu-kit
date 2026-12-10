@@ -10,6 +10,7 @@ from . import __version__
 from .backends import get_backend
 from .commands.bench_ab import format_bench_ab_human, run_bench_ab
 from .commands.cap import format_cap_human, run_cap_check, run_cap_search, run_cap_show
+from .commands.data_cmd import format_data_human, run_data_status, run_data_update
 from .commands.doctor import format_doctor_human, run_doctor
 from .commands.fix import format_fix_human, run_fix_apply, run_fix_show, run_fix_verify
 from .commands.guard import format_guard_human, run_guard, run_guard_list
@@ -253,6 +254,19 @@ def build_parser() -> argparse.ArgumentParser:
     p_gr.add_argument("--timeout", type=float, default=None, help="Override per-guard timeout seconds")
     p_gr.add_argument("--json", action="store_true", dest="as_json", default=argparse.SUPPRESS, help="Emit structured JSON envelope")
 
+    # 14. data (cngpu-data snapshot status & sync)
+    p_data = sub.add_parser("data", help="Inspect or update the synced cngpu/cngpu-data knowledge snapshot")
+    p_data.add_argument("--json", action="store_true", dest="as_json", default=argparse.SUPPRESS, help="Emit structured JSON envelope")
+    data_sub = p_data.add_subparsers(dest="data_cmd", required=True)
+
+    p_ds = data_sub.add_parser("status", help="Show active cngpu-data snapshot version, commit, and counts")
+    p_ds.add_argument("--json", action="store_true", dest="as_json", default=argparse.SUPPRESS, help="Emit structured JSON envelope")
+
+    p_du = data_sub.add_parser("update", help="Download latest cngpu/cngpu-data snapshot into local user cache")
+    p_du.add_argument("--ref", default="main", help="Git ref/tag/SHA in cngpu/cngpu-data (default: main)")
+    p_du.add_argument("--source", type=Path, default=None, help="Optional local cngpu-data directory (for offline sync/testing)")
+    p_du.add_argument("--json", action="store_true", dest="as_json", default=argparse.SUPPRESS, help="Emit structured JSON envelope")
+
     return parser
 
 
@@ -459,6 +473,13 @@ def _dispatch(args: argparse.Namespace, *, as_json: bool, compact: bool) -> int:
                 timeout_s=args.timeout,
             )
         return _emit(resp, as_json=as_json, compact=compact, human_fn=format_guard_human)
+
+    if args.command == "data":
+        if args.data_cmd == "status":
+            resp = run_data_status(backend)
+        else:
+            resp = run_data_update(backend, ref=args.ref, source=args.source)
+        return _emit(resp, as_json=as_json, compact=compact, human_fn=format_data_human)
 
     return EXIT_ERROR
 
