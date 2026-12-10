@@ -662,8 +662,48 @@ class TestSelftestAndFix(unittest.TestCase):
         self.assertEqual(snap["environment"]["driver_version"], "5.2.0-server")
         self.assertIn("probe_envs", snap["environment"])
         self.assertEqual(len(snap["results"]), 21)
-        self.assertGreaterEqual(snap["counts"]["present"], 8)
+        self.assertEqual(snap["counts"]["absent"], 0)
+        self.assertGreaterEqual(snap["counts"]["present"], 9)
         self.assertEqual(sum(snap["counts"].values()), 21)
+
+    def test_uncalibrated_probe_absent_is_downgraded_to_inconclusive(self) -> None:
+        from unittest import mock
+        from cngpu_kit.commands.selftest import run_selftest, run_single_entry_probe
+        from cngpu_kit.probes.base import VERDICT_ABSENT, VERDICT_INCONCLUSIVE, ProbeResult
+
+        fake_absent = lambda entry, timeout_s: ProbeResult(
+            entry["id"], "static", "static", VERDICT_ABSENT, 1.0, "negative test"
+        )
+        uncal_entry = {
+            "id": "S5000-TEST-UNCAL",
+            "title": "Uncalibrated probe test",
+            "probe": {"kind": "static", "suite": "static", "impl": "fake_uncal", "timeout_s": 5, "calibrated_positive": None},
+        }
+        cal_entry = {
+            "id": "S5000-TEST-CAL",
+            "title": "Calibrated probe test",
+            "probe": {
+                "kind": "static",
+                "suite": "static",
+                "impl": "fake_cal",
+                "timeout_s": 5,
+                "calibrated_positive": {"date": "2026-12-09", "env": "S5000", "evidence": "reproduced present"},
+            },
+        }
+        with mock.patch("cngpu_kit.commands.selftest.get_probe", return_value=fake_absent):
+            res_uncal = run_single_entry_probe(uncal_entry)
+            self.assertEqual(res_uncal.verdict, VERDICT_INCONCLUSIVE)
+            self.assertEqual(res_uncal.evidence.get("uncalibrated_raw_verdict"), VERDICT_ABSENT)
+            self.assertIn("no recorded positive calibration", res_uncal.detail)
+
+            res_cal = run_single_entry_probe(cal_entry)
+            self.assertEqual(res_cal.verdict, VERDICT_ABSENT)
+
+        with mock.patch("cngpu_kit.commands.selftest.load_errata", return_value=[uncal_entry]), \
+             mock.patch("cngpu_kit.commands.selftest.get_probe", return_value=fake_absent):
+            resp = run_selftest(_FakeBackend())
+            self.assertEqual(resp.facts["counts"]["absent"], 0)
+            self.assertEqual(resp.facts["counts"]["inconclusive"], 1)
 
     def test_selftest_experimental_probes_isolated_from_main_counts(self) -> None:
         from cngpu_kit.probes import get_probe
@@ -672,6 +712,7 @@ class TestSelftestAndFix(unittest.TestCase):
             "S5000-MCC-001": "micro_mcc_noninlined_bool",
             "S5000-MCC-003": "micro_mcc_reg240_spill",
             "S5000-MCC-004": "micro_mcc_early_inline_sroa",
+            "S5000-SIM-001": "micro_warp_mempool_growth",
         }
         for impl in expected_exp.values():
             self.assertIsNotNone(get_probe(impl))
@@ -684,7 +725,7 @@ class TestSelftestAndFix(unittest.TestCase):
         d_def = json.loads(buf_def.getvalue())
         self.assertNotIn("experimental", d_def["facts"])
 
-        # --experimental runs all 3 probes in separate `experimental` block without changing main counts
+        # --experimental runs all 4 probes in separate `experimental` block without changing main counts
         buf_exp = io.StringIO()
         with redirect_stdout(buf_exp):
             rc_exp = main(["selftest", "--suite", "static", "--experimental", "--json"])
@@ -693,7 +734,7 @@ class TestSelftestAndFix(unittest.TestCase):
         self.assertEqual(d_exp["facts"]["counts"], d_def["facts"]["counts"])
         exp_map = {r["kb_id"]: r["experimental_impl"] for r in d_exp["facts"]["experimental"]}
         self.assertEqual(exp_map, expected_exp)
-        self.assertEqual(sum(d_exp["facts"]["experimental_counts"].values()), 3)
+        self.assertEqual(sum(d_exp["facts"]["experimental_counts"].values()), 4)
 
 
 if __name__ == "__main__":

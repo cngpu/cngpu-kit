@@ -144,9 +144,9 @@
   },
   "counts": {
     "present": 9,
-    "absent": 1,
+    "absent": 0,
     "skipped": 10,
-    "inconclusive": 1
+    "inconclusive": 2
   },
   "results": [
     {
@@ -404,13 +404,14 @@
       "kb_id": "S5000-SIM-001",
       "suite": "runtime",
       "kind": "micro",
-      "verdict": "absent",
+      "verdict": "inconclusive",
       "elapsed_ms": 559.7,
-      "detail": "Warp MUSA RSS stayed flat (+0.0 MiB over 50 fixed-size alloc cycles; disable=0 rss0=313.8 rss1=313.8 delta=0.0).",
+      "detail": "Synthetic Warp alloc/free probe stayed flat (+0.0 MiB) on both fixed-size (disable=0) and varied-size A/B checks (314.2 MiB on both arms), failing to reproduce the original mjlab multi-buffer/DRI growth; probe has no recorded positive calibration so negative result cannot distinguish fixed-vs-weak-probe (moved to --experimental).",
       "evidence": {
         "rc": 0,
         "timed_out": false,
         "rss_delta_mb": 0.0,
+        "uncalibrated_raw_verdict": "absent",
         "warp_lang": "1.21.0.dev0+musa52.mp31",
         "probe_env": "robotics-warp-venv"
       },

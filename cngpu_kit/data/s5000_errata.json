@@ -19,7 +19,12 @@
         "suite": "static",
         "impl": "static_abi_libmusart4",
         "timeout_s": 15,
-        "positive_signal": "Importing deep_ep or mooncake.engine fails with missing libmusart.so.4"
+        "positive_signal": "Importing deep_ep or mooncake.engine fails with missing libmusart.so.4",
+        "calibrated_positive": {
+          "date": "2026-12-09",
+          "env": "MTT S5000 / MUSA 5.2.0-server (llm-serving-venv)",
+          "evidence": "Baseline selftest returned present: deep_ep and mooncake.engine both failed with libmusart.so.4."
+        }
       },
       "apply": {
         "env": {"S5000_OPT_ENABLE": "1"},
@@ -47,7 +52,12 @@
         "suite": "static",
         "impl": "static_vllm_graph_cap",
         "timeout_s": 10,
-        "positive_signal": "Installed vllm_musa lacks automatic MUSA graph-cap budgeting and S5000_OPT_ENABLE!=1"
+        "positive_signal": "Installed vllm_musa lacks automatic MUSA graph-cap budgeting and S5000_OPT_ENABLE!=1",
+        "calibrated_positive": {
+          "date": "2026-12-09",
+          "env": "MTT S5000 / MUSA 5.2.0-server (vllm_musa 0.1.24)",
+          "evidence": "Baseline selftest returned present; `cngpu fix verify S5000-LLM-001` flipped present -> absent."
+        }
       },
       "apply": {
         "env": {
@@ -79,7 +89,12 @@
         "suite": "static",
         "impl": "static_vllm_ar_rms_meta_val",
         "timeout_s": 10,
-        "positive_signal": "Installed vllm_musa/_inductor/musa_allreduce_rms_fusion.py creates fused node without copying meta['val']"
+        "positive_signal": "Installed vllm_musa/_inductor/musa_allreduce_rms_fusion.py creates fused node without copying meta['val']",
+        "calibrated_positive": {
+          "date": "2026-12-09",
+          "env": "MTT S5000 / MUSA 5.2.0-server (vllm_musa 0.1.24)",
+          "evidence": "Baseline selftest returned present on musa_allreduce_rms_fusion.py; `cngpu fix verify S5000-LLM-002` flipped present -> absent."
+        }
       },
       "apply": {
         "env": {"S5000_OPT_ENABLE": "1"},
@@ -131,7 +146,12 @@
         "suite": "runtime",
         "impl": "micro_ipc_subslice_offset",
         "timeout_s": 25,
-        "positive_signal": "muIpcGetMemHandle on base+offset reopens in child process at base+0 (offset silently dropped)"
+        "positive_signal": "muIpcGetMemHandle on base+offset reopens in child process at base+0 (offset silently dropped)",
+        "calibrated_positive": {
+          "date": "2026-12-09",
+          "env": "MTT S5000 / MUSA 5.2.0-server",
+          "evidence": "Baseline selftest returned present (369ms): base+1MiB reopened at base+0 (read 0x11111111 instead of 0x22222222)."
+        }
       },
       "apply": {
         "env": {"S5000_OPT_ENABLE": "1"},
@@ -158,7 +178,12 @@
         "suite": "runtime",
         "impl": "micro_vmm_dirty_pages",
         "timeout_s": 20,
-        "positive_signal": "Fresh muMemCreate physical page after release retains non-zero sentinel bytes from prior allocation"
+        "positive_signal": "Fresh muMemCreate physical page after release retains non-zero sentinel bytes from prior allocation",
+        "calibrated_positive": {
+          "date": "2026-12-09",
+          "env": "MTT S5000 / MUSA 5.2.0-server",
+          "evidence": "Baseline selftest returned present (221ms): recycled muMemCreate 2MiB page retained 1021/1024 non-zero dirty words."
+        }
       },
       "apply": {
         "env": {"S5000_OPT_ENABLE": "1"},
@@ -208,7 +233,8 @@
         "suite": "static",
         "impl": "static_peermem_boot_order",
         "timeout_s": 5,
-        "positive_signal": "mt_peermem missing on IB/RoCE host or inserted before mtgpu in dmesg/kern.log (never reads sysfs memory_peers)"
+        "positive_signal": "mt_peermem missing on IB/RoCE host or inserted before mtgpu in dmesg/kern.log (never reads sysfs memory_peers)",
+        "calibrated_positive": null
       },
       "apply": {
         "env": {},
@@ -337,7 +363,12 @@
         "suite": "mcc",
         "impl": "micro_mcc_trailing_ptr",
         "timeout_s": 25,
-        "positive_signal": "Minimal __noinline__ __device__ helper with >8 arg slots + trailing pointer faults (Error 700/716) or corrupts output"
+        "positive_signal": "Minimal __noinline__ __device__ helper with >8 arg slots + trailing pointer faults (Error 700/716) or corrupts output",
+        "calibrated_positive": {
+          "date": "2026-12-09",
+          "env": "MTT S5000 / MUSA 5.2.0-server (mcc 5.2.0 8a8cb297)",
+          "evidence": "Baseline selftest returned present (rc=124 hang); `cngpu fix verify S5000-MCC-002` flipped present -> absent (rc=0 out=135,135,135,135)."
+        }
       },
       "apply": {
         "env": {},
@@ -445,7 +476,12 @@
         "suite": "mcc",
         "impl": "micro_mcc_simplifycfg_activemask",
         "timeout_s": 20,
-        "positive_signal": "Divergent if/else calling __activemask() compiled with default mcc -O3 returns hoisted full warp mask (0xffffffff) or hangs, while -simplifycfg-hoist-common=false returns split half masks"
+        "positive_signal": "Divergent if/else calling __activemask() compiled with default mcc -O3 returns hoisted full warp mask (0xffffffff) or hangs, while -simplifycfg-hoist-common=false returns split half masks",
+        "calibrated_positive": {
+          "date": "2026-12-09",
+          "env": "MTT S5000 / MUSA 5.2.0-server (mcc 5.2.0 8a8cb297)",
+          "evidence": "Baseline selftest returned present (lo=0xffffffff hi=0xffffffff); `cngpu fix verify S5000-MCC-006` flipped present -> absent (lo=0x0000ffff hi=0xffff0000)."
+        }
       },
       "apply": {
         "env": {},
@@ -472,7 +508,12 @@
         "suite": "static",
         "impl": "static_texture2d_linear_pitch",
         "timeout_s": 5,
-        "positive_signal": "muDeviceGetAttribute(MU_DEVICE_ATTRIBUTE_MAXIMUM_TEXTURE2D_LINEAR_PITCH=72) < 65536"
+        "positive_signal": "muDeviceGetAttribute(MU_DEVICE_ATTRIBUTE_MAXIMUM_TEXTURE2D_LINEAR_PITCH=72) < 65536",
+        "calibrated_positive": {
+          "date": "2026-12-09",
+          "env": "MTT S5000 / MUSA 5.2.0-server (libmusa.so)",
+          "evidence": "Baseline selftest returned present (30ms): muDeviceGetAttribute(72) == 65408 < 65536."
+        }
       },
       "apply": {
         "env": {},
@@ -493,11 +534,14 @@
       "source_repo": "cngpu/s5000-sim-lab",
       "verified_by": "local-hw",
       "probe": {
-        "kind": "micro",
-        "suite": "runtime",
-        "impl": "micro_warp_mempool_growth",
-        "timeout_s": 25,
-        "positive_signal": "Repeated Warp MUSA alloc/free loop with enable_mempools_at_init=True grows RSS or VRAM significantly faster than with False"
+        "kind": "none",
+        "suite": "none",
+        "impl": null,
+        "experimental_impl": "micro_warp_mempool_growth",
+        "experimental_timeout_s": 25,
+        "timeout_s": 0,
+        "positive_signal": "Synthetic Warp alloc/free loops (both fixed-size and varied-size) stayed flat (+0.0 MiB) without triggering full mjlab multi-buffer/DRI growth; moved to --experimental until positively calibrated",
+        "calibrated_positive": null
       },
       "apply": {
         "env": {"WARP_MUSA_DISABLE_MEMPOOL": "1"},
@@ -547,7 +591,12 @@
         "suite": "static",
         "impl": "static_egl_icd_missing",
         "timeout_s": 5,
-        "positive_signal": "MTT S5000 GPU present but no MUSA/mthreads EGL or Vulkan ICD JSON found in /usr/share/glvnd or /usr/share/vulkan"
+        "positive_signal": "MTT S5000 GPU present but no MUSA/mthreads EGL or Vulkan ICD JSON found in /usr/share/glvnd or /usr/share/vulkan",
+        "calibrated_positive": {
+          "date": "2026-12-09",
+          "env": "MTT S5000 / MUSA 5.2.0-server",
+          "evidence": "Baseline selftest returned present (icd_files=[]); `cngpu fix verify S5000-SIM-003` flipped present -> absent (MUJOCO_GL=disable)."
+        }
       },
       "apply": {
         "env": {"MUJOCO_GL": "disable"},

@@ -27,6 +27,7 @@ Always pass `--json` when invoking `cngpu` from an agent. `cngpu` guarantees a s
      cngpu selftest --diff baselines/s5000-musa520-2026-12.json --json
    ```
    Verdicts are strictly 4-state: `present` | `absent` | `skipped` | `inconclusive` (`skipped` never implies `absent`).
+   **Calibration rule:** `absent` is a positive claim that only a probe with recorded `calibrated_positive` evidence may make; any uncalibrated negative result is automatically downgraded to `inconclusive`.
 
 3. **Match any error against the 21-entry S5000 KB & apply/verify executable fixes**:
    ```bash

@@ -3,7 +3,7 @@
 Traditional GPU developer tools (profilers, trace viewers, release-note errata prose) were built for humans reading GUIs and PDFs. Wrapping `smi` and profilers into CLI/JSON is now table stakes — what makes domestic GPU engineering genuinely painful is **21 hard-won silicon, compiler, driver, and runtime quirks** that every engineer and AI agent has to rediscover by hand across SDK upgrades.
 
 **`cngpu-kit`** turns those 21 verified MTT S5000 (`mp_31`, MUSA 5.2+) errata from **prose into executable probes and executable fixes**, wrapped inside a **single zero-dependency CLI (`cngpu`)** + drop-in agent playbook (`SKILL.md` / `AGENTS.md`):
-- **`cngpu selftest`**: runs calibrated static & micro-reproducers against your live host/SDK and emits a **4-state version matrix** (`present` / `absent` / `skipped` / `inconclusive`) stamped with exact driver, `mcc`, `mthreads-gmi`, and `musa_toolkits` version coordinates. **`skipped` is never folded into `absent`.**
+- **`cngpu selftest`**: runs calibrated static & micro-reproducers against your live host/SDK and emits a **4-state version matrix** (`present` / `absent` / `skipped` / `inconclusive`) stamped with exact driver, `mcc`, `mthreads-gmi`, and `musa_toolkits` version coordinates. **`skipped` is never folded into `absent`, and uncalibrated probes cannot emit `absent` (the aggregation gate automatically downgrades them to `inconclusive`).**
 - **`cngpu fix {show,apply,verify}`**: turns each errata fix into executable `env` vars, compiler `build_flags`, or `s5000-infra`/`s5000-sim-lab` git patches — and `fix verify` re-runs the probe to confirm `present → absent`.
 - **Zero-duplication delegation**: when domain repos like [cngpu/s5000-infra](https://github.com/cngpu/s5000-infra) (`s5000_opt`) are installed, `cngpu doctor`, `cngpu profile`, and `cngpu opt` delegate directly to them instead of maintaining drifting copies.
 
@@ -11,7 +11,7 @@ Traditional GPU developer tools (profilers, trace viewers, release-note errata p
 
 ## Live Baseline Matrix on MTT S5000 (`MUSA 5.2.0-server`, Dec 2026)
 
-Archived snapshot: [`baselines/s5000-musa520-2026-12.json`](baselines/s5000-musa520-2026-12.json) (full 21-entry run completed in **14.6 s**, `9 present / 1 absent / 10 skipped / 1 inconclusive`, 0 MiB leftover VRAM; `S5000-SIM-001` stitched from the `warp-lang==1.21.0.dev0+musa52.mp31` robotics venv as noted in `environment.probe_envs`):
+Archived snapshot: [`baselines/s5000-musa520-2026-12.json`](baselines/s5000-musa520-2026-12.json) (full 21-entry run completed in **14.6 s**, `9 present / 0 absent / 10 skipped / 2 inconclusive`, 0 MiB leftover VRAM; `S5000-SIM-001` stitched from the `warp-lang==1.21.0.dev0+musa52.mp31` robotics venv as noted in `environment.probe_envs`):
 
 | KB ID | Suite | Live Verdict (MUSA 5.2.0) | Runtime | `cngpu fix verify` |
 |---|---|---|---:|---|
@@ -24,9 +24,9 @@ Archived snapshot: [`baselines/s5000-musa520-2026-12.json`](baselines/s5000-musa
 | `S5000-MCC-006` | `mcc` | **`present`** (LLVM 14 SimplifyCFG hoisted `__activemask()`: `0xffffffff`) | 834 ms | **`present → absent`** (`0x0000ffff / 0xffff0000`) |
 | `S5000-TEX-001` | `static` | **`present`** (`MAXIMUM_TEXTURE2D_LINEAR_PITCH = 65408 < 65536`) | 30 ms | Promote to `MU_RESOURCE_TYPE_ARRAY` |
 | `S5000-SIM-003` | `static` | **`present`** (MUSA 5.2.0-server missing EGL/Vulkan GPU ICD) | 19 ms | **`present → absent`** (`MUJOCO_GL=disable`) |
-| `S5000-COMM-002` | `static` | `inconclusive` (`mt_peermem` loaded; container `dmesg` lacks boot ts) | 2 ms | Safe `/proc/modules` check (never reads sysfs) |
-| `S5000-SIM-001` | `runtime` | `absent` (50× fixed-size `wp.empty(4M)` stayed `+0.0 MiB` in robotics venv; see [QUESTIONS.md](QUESTIONS.md)) | 560 ms | `WARP_MUSA_DISABLE_MEMPOOL=1` |
-| 10 entries | `none` | `skipped` (multi-node, full-model, or uncalibrated repros — 3 `mcc` candidates available via `--experimental`, excluded from main counts; see [QUESTIONS.md](QUESTIONS.md)) | 0 ms | `cngpu fix show <ID>` still works |
+| `S5000-COMM-002` | `static` | `inconclusive` (`mt_peermem` loaded; container `dmesg` lacks boot ts; uncalibrated so never emits `absent`) | 2 ms | Safe `/proc/modules` check (never reads sysfs) |
+| `S5000-SIM-001` | `runtime` | `inconclusive` (synthetic fixed/varied-size Warp loops stayed `+0.0 MiB` on both arms; uncalibrated — moved to `--experimental`, see [QUESTIONS.md](QUESTIONS.md)) | 560 ms | `WARP_MUSA_DISABLE_MEMPOOL=1` |
+| 10 entries | `none` | `skipped` (multi-node, full-model, or uncalibrated repros — 4 retry candidates available via `--experimental`, excluded from main counts; see [QUESTIONS.md](QUESTIONS.md)) | 0 ms | `cngpu fix show <ID>` still works |
 
 ---
 
@@ -77,7 +77,7 @@ pip install -e . --no-build-isolation
 
 | Command | Purpose |
 |---|---|
-| **`cngpu selftest [--suite static\|mcc\|runtime] [--experimental] [--out f] [--diff base.json] --json`** | Run executable errata probes, emit 4-state version matrix with full SDK coordinates, and diff across MUSA upgrades (`--experimental` runs 3 uncalibrated `mcc` retry candidates in a separate block excluded from main counts). |
+| **`cngpu selftest [--suite static\|mcc\|runtime] [--experimental] [--out f] [--diff base.json] --json`** | Run executable errata probes, emit 4-state version matrix with full SDK coordinates, and diff across MUSA upgrades (`--experimental` runs 4 uncalibrated retry candidates in a separate block excluded from main counts). |
 | **`cngpu fix {show,apply,verify} <ID> [--patch-target DIR] [-- cmd...] --json`** | Show or apply executable `env` / `build_flags` / git patches, and verify `present → absent`. |
 | **`cngpu doctor [--quick] [--require-gpu] --json`** | Delegates to `s5000_opt.doctor` when installed (builtin stdlib fallback). Consistent severity/status/exit-code contract. |
 | **`cngpu opt {status,check,enable,graph-budget} --json`** | Inspect/verify `s5000_opt` bootstrap hooks and compute rotation-free MUSA Graph budgets (`<= 1,750`). |

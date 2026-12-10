@@ -65,6 +65,23 @@ def run_single_entry_probe(entry: dict[str, Any]) -> ProbeResult:
                 elapsed_ms=(time.monotonic() - t0) * 1000.0,
                 detail=f"Probe `{impl}` returned unexpected object: {type(res).__name__}",
             )
+        # Structural calibration gate: `absent` is a positive claim that only a
+        # positively calibrated probe may make; uncalibrated negatives downgrade to inconclusive.
+        if res.verdict == VERDICT_ABSENT and not probe_spec.get("calibrated_positive"):
+            ev = dict(res.evidence)
+            ev["uncalibrated_raw_verdict"] = VERDICT_ABSENT
+            return ProbeResult(
+                kb_id=res.kb_id,
+                suite=res.suite,
+                kind=res.kind,
+                verdict=VERDICT_INCONCLUSIVE,
+                elapsed_ms=res.elapsed_ms,
+                detail=(
+                    f"{res.detail} [downgraded from absent: probe has no recorded positive "
+                    "calibration; negative result cannot distinguish fixed-vs-weak-probe]"
+                ),
+                evidence=ev,
+            )
         return res
     except Exception as exc:
         return ProbeResult(
