@@ -347,6 +347,11 @@ def build_dynamic_capabilities(
             rec.update({k: v for k, v in p.items() if v is not None})
             rec["id"] = cid
             rec["card"] = mf_card
+            title = rec.get("title") or rec.get("name") or cid
+            rec["title"] = str(title)
+            rec["name"] = str(title)
+            rec.setdefault("kind", "stack")
+            rec.setdefault("type", "manifest-capability")
             rec.setdefault("source_repo", repo_slug)
             rec["source"] = "manifest"
             rec["manifest_path"] = mf_path

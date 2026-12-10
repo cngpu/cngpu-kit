@@ -20,7 +20,11 @@
         "impl": "static_ppu_envsetup",
         "timeout_s": 5,
         "positive_signal": "/usr/local/PPU_SDK exists on host but PPU_SDK env or LD_LIBRARY_PATH SDK lib dir is missing",
-        "calibrated_positive": null
+        "calibrated_positive": {
+          "date": "2026-12-10",
+          "env": "PPU-ZW810E / PPU_SDK 2.0.0-715aa1 / Driver 2.1.0-ra1f23041713 (default shell before envsetup.sh)",
+          "evidence": "Live selftest without envsetup.sh returned present (PPU_SDK=None, ld_configured=False); sourcing /usr/local/PPU_SDK/envsetup.sh flipped present -> absent."
+        }
       },
       "apply": {
         "env": {
@@ -49,7 +53,11 @@
         "impl": "static_ppu_hgcc_arch",
         "timeout_s": 5,
         "positive_signal": "hgcc --help reports default gpu-architecture other than ppu001 (e.g. ppu0015)",
-        "calibrated_positive": null
+        "calibrated_positive": {
+          "date": "2026-12-10",
+          "env": "PPU-ZW810E / PPU_SDK 2.0.0-715aa1 / HGGC 13.0",
+          "evidence": "Live selftest returned present: /usr/local/PPU_SDK/bin/hgcc --help reported default --gpu-architecture=ppu0015 (810E requires ppu001)."
+        }
       },
       "apply": {
         "env": {},
@@ -197,7 +205,11 @@
         "impl": "micro_ppu_meminfo_quirk",
         "timeout_s": 15,
         "positive_signal": "torch.cuda.mem_get_info() returns free_bytes > total_bytes on PPU",
-        "calibrated_positive": null
+        "calibrated_positive": {
+          "date": "2026-12-10",
+          "env": "PPU-ZW810E / PPU_SDK 2.0.0-715aa1 / Driver 2.1.0-ra1f23041713 / torch 2.6.0",
+          "evidence": "Live selftest returned present: free=103099445232 > total=103079215104 (free-total = +19.29 MiB)."
+        }
       },
       "apply": {
         "env": {},
@@ -223,7 +235,11 @@
         "impl": "micro_ppu_batch_drift",
         "timeout_s": 20,
         "positive_signal": "BF16 linear output for row 0 differs between BS=1 and BS=32 (max_abs_diff > 0)",
-        "calibrated_positive": null
+        "calibrated_positive": {
+          "date": "2026-12-10",
+          "env": "PPU-ZW810E / PPU_SDK 2.0.0-715aa1 / Driver 2.1.0-ra1f23041713 / torch 2.6.0",
+          "evidence": "Live selftest returned present: BF16 4096x4096 linear BS=1 vs BS=32 max_abs_diff=0.062500."
+        }
       },
       "apply": {
         "env": {},

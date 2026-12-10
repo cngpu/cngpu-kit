@@ -1,0 +1,84 @@
+{
+  "schema_version": "cngpu-guards/v1",
+  "card": "mtt-s5000",
+  "hardware": "Moore Threads MTT S5000 (PH100, mp_31, 80 GiB, MUSA 5.2+)",
+  "guards": [
+    {
+      "id": "s5000-guard-hbm-bw",
+      "card": "mtt-s5000",
+      "capability_id": "s5000-opt-runtime",
+      "title": "S5000 HBM Device-to-Device Bandwidth (256 MiB)",
+      "impl": "guard_s5000_hbm_bw",
+      "metric": "bw_gbs",
+      "unit": "GB/s",
+      "baseline_value": 1327.46,
+      "min_value": 1000.0,
+      "baseline_source": "cngpu/s5000-infra results/01_roofline.json (tensor_mb=256, rw_mb=512 -> 1327.46 GB/s)",
+      "timeout_s": 30,
+      "degraded_config": "Host-bounce copy (src.cpu().to('musa')) simulating broken pinned/D2D memory path",
+      "calibrated_regression": {
+        "date": "2026-12-10",
+        "env": "MTT S5000 / MUSA 5.2.0-server / torch_musa 2.11.0",
+        "evidence": "Good D2D copy hit 1312.8 GB/s (exact_copy=True); degraded host-bounce dropped to 5.63 GB/s (< 1000 GB/s floor -> fail, exit_code=3)."
+      }
+    },
+    {
+      "id": "s5000-guard-bf16-gemm",
+      "card": "mtt-s5000",
+      "capability_id": "s5000-bf16-gemm",
+      "title": "S5000 BF16 GEMM Roofline Throughput & Parity (512x7168x7168)",
+      "impl": "guard_s5000_bf16_gemm",
+      "metric": "tflops",
+      "unit": "TFLOPS",
+      "baseline_value": 379.43,
+      "min_value": 260.0,
+      "baseline_source": "cngpu/s5000-infra results/01_roofline.json (M=512, N=7168, K=7168 -> 379.43 TFLOPS)",
+      "timeout_s": 30,
+      "degraded_config": "FP32 non-Tensor-Core matmul on identical 512x7168x7168 shape",
+      "calibrated_regression": {
+        "date": "2026-12-10",
+        "env": "MTT S5000 / MUSA 5.2.0-server / torch_musa 2.11.0",
+        "evidence": "Good BF16 GEMM hit 365.5 TFLOPS (max_err=0.00012); degraded FP32 dropped to 23.64 TFLOPS (< 260 TFLOPS floor -> fail, exit_code=3)."
+      }
+    },
+    {
+      "id": "s5000-guard-moe-fusion",
+      "card": "mtt-s5000",
+      "capability_id": "s5000-moe-fusion",
+      "title": "S5000 Fused SwiGLU+FP8 Block Quant Throughput & Parity (4096x2048)",
+      "impl": "guard_s5000_moe_fusion",
+      "metric": "bw_gbs",
+      "unit": "GB/s",
+      "baseline_value": 1007.8,
+      "min_value": 600.0,
+      "min_cosine_sim": 0.999,
+      "baseline_source": "cngpu/s5000-infra results/track1_moe_fusion.json (M=4096, N=2048 -> 1007.8 GB/s, 39.68 us eager)",
+      "timeout_s": 45,
+      "degraded_config": "Unfused PyTorch eager silu(gate)*up + Python FP8 block quantization",
+      "calibrated_regression": {
+        "date": "2026-12-10",
+        "env": "MTT S5000 / MUSA 5.2.0-server / s5000-infra moe_fusion",
+        "evidence": "Good fused mp_31 kernel hit 931.0 GB/s (45.3 us, cos=0.999732); degraded eager path dropped to 96.91 GB/s (435.5 us, < 600 GB/s floor -> fail, exit_code=3)."
+      }
+    },
+    {
+      "id": "s5000-guard-batch-camera",
+      "card": "mtt-s5000",
+      "capability_id": "s5000-batch-camera",
+      "title": "S5000 Native mp_31 SMEM-BVH2 MusaBatchCamera FPS (Cartpole 64x64 @ B=256)",
+      "impl": "guard_s5000_batch_camera",
+      "metric": "fps",
+      "unit": "FPS",
+      "baseline_value": 786501.9,
+      "min_value": 300000.0,
+      "baseline_source": "cngpu/s5000-sim-lab native mp_31 SMEM-BVH2 Cartpole 64x64 @ B=256 -> 786,501.9 FPS",
+      "timeout_s": 60,
+      "degraded_config": "MUSA_VISION_BACKEND=warp (pure-Warp fallback without native mp_31 SMEM-BVH2 kernel)",
+      "calibrated_regression": {
+        "date": "2026-12-10",
+        "env": "MTT S5000 / MUSA 5.2.0-server / s5000-sim-lab MusaBatchCamera",
+        "evidence": "Good native_mp31 hit 893,770.9 FPS (rgb_std=0.14, finite=True); degraded MUSA_VISION_BACKEND=warp dropped to 61,272.5 FPS (14.6x drop, < 300,000 FPS floor -> fail, exit_code=3)."
+      }
+    }
+  ]
+}

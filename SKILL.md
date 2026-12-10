@@ -13,14 +13,14 @@ By default `cngpu` auto-detects the card (`--card auto`). Override explicitly wh
 | What you want to do | Commands |
 |---|---|
 | **1. Inspect the machine & SDK health** | `cngpu doctor --require-gpu --json` → `cngpu selftest --json` |
-| **2. Find reusable kernels / wheels (don't reinvent)** | `cngpu cap search "<task>" --json` → `cngpu cap show <id> --json` → `cngpu cap check <id> --json` |
+| **2. Find reusable kernels / wheels (don't reinvent)** | `cngpu cap search "<task>" --json` → `cngpu cap show <id> --json` → `cngpu cap check <id> --with-guard --json` |
 | **3. Hit an error / hang / NaN** | `cngpu kb match "<error>" --json` → `cngpu fix show/apply/verify <ID> --json` |
-| **4. Run GPU jobs, profile, audit `.mubin`, A/B bench** | `cngpu run --gpus 1` · `cngpu profile` · `cngpu inspect-elf --strict` · `cngpu bench-ab` · `cngpu verify-media` |
+| **4. Gate performance & run GPU jobs safely** | `cngpu guard run --json` · `cngpu run --gpus 1` · `cngpu profile` · `cngpu inspect-elf --strict` · `cngpu bench-ab` |
 
 ## Hard Contracts
 
 - **`doctor` consistency**: any `severity == "error"` → `status == "fail"` & `exit_code == 2`; no `error` with any `warn` → `status == "warn"` & `exit_code == 0`; else `status == "ok"` & `exit_code == 0`. (0 GPUs is `warn` by default, `error/fail/2` with `--require-gpu`.)
-- **`selftest` 4-state & calibration rule**: verdicts are strictly `present` | `absent` | `skipped` | `inconclusive` (`skipped` never implies `absent`). **`absent` is a positive claim that only a probe with recorded `calibrated_positive` evidence may make; any uncalibrated negative result is automatically downgraded to `inconclusive`.**
+- **`selftest` & `guard` 4-state calibration rule**: `selftest` verdicts are `present` | `absent` | `skipped` | `inconclusive`; `guard` verdicts are `pass` | `fail` | `skipped` | `inconclusive`. **`absent` and `pass` are positive claims that only calibrated checks (`calibrated_positive` / `calibrated_regression`) may make; any uncalibrated result automatically downgrades to `inconclusive`.**
 
 ## Standard Agent Loop on MTT S5000 (`mtt-s5000` Card Pack)
 

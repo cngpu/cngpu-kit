@@ -87,8 +87,110 @@ def _safe_pkg(name: str) -> str | None:
         return None
 
 
-def collect_environment() -> dict[str, Any]:
+def _collect_ppu_environment() -> dict[str, Any]:
+    """Capture Alibaba T-Head Zhenwu PPU version coordinates."""
+    import re
+
+    sdk_root = Path(os.environ.get("PPU_SDK", "/usr/local/PPU_SDK"))
+    ppu_smi = shutil.which("ppu-smi") or (
+        str(sdk_root / "ppu-smi" / "bin" / "ppu-smi")
+        if (sdk_root / "ppu-smi" / "bin" / "ppu-smi").is_file()
+        else None
+    )
+    driver_ver = None
+    hggc_ver = None
+    sdk_ver = None
+    gpu_model = None
+    gpu_arch = None
+    gpu_count = 0
+    ppu_smi_ver = None
+
+    if ppu_smi:
+        smi_q = _safe_run([ppu_smi, "-q"], timeout=6.0)
+        if smi_q:
+            for line in smi_q.splitlines():
+                s = line.strip()
+                if ":" not in s:
+                    continue
+                k, v = [p.strip() for p in s.split(":", 1)]
+                kl = k.lower()
+                if kl == "driver version" and not driver_ver:
+                    driver_ver = v
+                elif kl == "hggc version" and not hggc_ver:
+                    hggc_ver = v
+                elif kl == "sdk version" and not sdk_ver:
+                    sdk_ver = v
+                elif kl == "attached ppus":
+                    m = re.search(r"\d+", v)
+                    if m:
+                        gpu_count = int(m.group(0))
+                elif kl == "product name" and not gpu_model:
+                    gpu_model = v
+                elif kl == "product architecture" and not gpu_arch:
+                    gpu_arch = f"ppu_10 ({v})"
+        smi_v = _safe_run([ppu_smi, "-v"], timeout=4.0)
+        if smi_v:
+            ppu_smi_ver = smi_v.splitlines()[0].strip()
+
+    if not sdk_ver and (sdk_root / "release.yaml").is_file():
+        try:
+            txt = (sdk_root / "release.yaml").read_text(encoding="utf-8", errors="ignore")
+            m = re.search(r"version\s*:\s*([^\s]+)", txt)
+            sdk_ver = m.group(1) if m else txt.strip()
+        except OSError:
+            pass
+
+    clang_bin = str(sdk_root / "bin" / "clang++") if (sdk_root / "bin" / "clang++").is_file() else None
+    clang_ver_raw = _safe_run([clang_bin, "--version"]) if clang_bin else None
+    clang_ver = clang_ver_raw.splitlines()[0] if clang_ver_raw else None
+
+    nvcc_bin = shutil.which("nvcc") or (
+        str(sdk_root / "CUDA_SDK" / "bin" / "nvcc")
+        if (sdk_root / "CUDA_SDK" / "bin" / "nvcc").is_file()
+        else None
+    )
+    nvcc_ver_raw = _safe_run([nvcc_bin, "--version"]) if nvcc_bin else None
+    nvcc_ver = None
+    if nvcc_ver_raw:
+        m = re.search(r"release\s+([\d.]+)", nvcc_ver_raw)
+        nvcc_ver = m.group(1) if m else nvcc_ver_raw.splitlines()[-1].strip()
+
+    return {
+        "timestamp_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "hostname": socket.gethostname(),
+        "kernel": platform.release(),
+        "os": platform.platform(),
+        "python": platform.python_version(),
+        "gpu_model": gpu_model,
+        "gpu_arch": gpu_arch or ("ppu_10" if gpu_count > 0 else None),
+        "gpu_count": gpu_count,
+        "driver_version": driver_ver,
+        "ppu_sdk_version": sdk_ver,
+        "hggc_version": hggc_ver,
+        "ppu_clang_version": clang_ver,
+        "nvcc_version": nvcc_ver,
+        "ppu_smi_version": ppu_smi_ver,
+        "packages": {
+            "torch": _safe_pkg("torch"),
+            "vllm": _safe_pkg("vllm"),
+            "vllm_sail": _safe_pkg("vllm-sail"),
+            "sglang": _safe_pkg("sglang"),
+            "triton": _safe_pkg("triton"),
+            "ppu_opt": _safe_pkg("zw810e-infra") or _safe_pkg("ppu-opt"),
+        },
+    }
+
+
+def collect_environment(card_id: str | None = None) -> dict[str, Any]:
     """Capture complete host/driver/SDK/package version coordinates for cross-version matrix diffing."""
+    norm_card = (card_id or "").strip().lower().replace("-", "_")
+    if norm_card == "thead_zhenwu_810e" or (
+        not norm_card
+        and shutil.which("mthreads-gmi") is None
+        and (Path("/usr/local/PPU_SDK").is_dir() or shutil.which("ppu-smi") is not None)
+    ):
+        return _collect_ppu_environment()
+
     musa_home = Path(os.environ.get("MUSA_HOME", "/usr/local/musa"))
     mcc = shutil.which("mcc") or (str(musa_home / "bin" / "mcc") if (musa_home / "bin" / "mcc").is_file() else None)
     mcc_ver_raw = _safe_run([mcc, "--version"]) if mcc else None

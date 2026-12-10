@@ -10,7 +10,8 @@ from typing import Any
 
 from ..backends.base import HardwareBackend
 from ..manifests import build_dynamic_capabilities
-from ..schema import EXIT_ENV_FAIL, EXIT_ERROR, EXIT_OK, AgentResponse, Timer, truncate_text
+from ..schema import EXIT_CHECK_FAIL, EXIT_ENV_FAIL, EXIT_ERROR, EXIT_OK, AgentResponse, Timer, truncate_text
+from .guard import GUARD_FAIL, load_guards, run_guard
 from .kb import load_capabilities
 
 
@@ -122,7 +123,10 @@ def run_cap_search(
     matches = [
         {
             "id": c["id"],
-            "name": c.get("name", ""),
+            "title": c.get("title") or c.get("name", ""),
+            "name": c.get("name") or c.get("title", ""),
+            "kind": c.get("kind", ""),
+            "type": c.get("type", ""),
             "card": c.get("card", ""),
             "tasks": c.get("tasks", []),
             "source_repo": c.get("source_repo", ""),
@@ -132,6 +136,7 @@ def run_cap_search(
             "local_path": c.get("local_path"),
             "summary": c.get("summary", ""),
             "reference_metrics": c.get("reference_metrics", ""),
+            "verified_by": c.get("verified_by", ""),
             "match_score": sc,
         }
         for sc, c in scored[:limit]
@@ -197,6 +202,7 @@ def run_cap_check(
     cap_id: str,
     *,
     manifest_dirs: list[Path] | None = None,
+    with_guard: bool = False,
 ) -> AgentResponse:
     """Check whether a capability is importable or locally present in this environment."""
     timer = Timer()
@@ -271,25 +277,55 @@ def run_cap_check(
             "message": f"Capability `{cap['id']}` is not installed or cloned locally.",
         })
 
+    card_id = getattr(backend, "card_id", "mtt_s5000")
+    linked_guards = [
+        g["id"]
+        for g in load_guards(card_id=card_id)
+        if str(g.get("capability_id", "")).lower() == str(cap["id"]).lower()
+    ]
+    guard_report: dict[str, Any] | None = None
+    guard_failed = False
+    if ready and with_guard and linked_guards:
+        g_resp = run_guard(backend, cap_id=cap["id"])
+        guard_report = {
+            "status": g_resp.status,
+            "counts": g_resp.facts.get("counts"),
+            "results": g_resp.facts.get("results"),
+        }
+        if g_resp.facts.get("counts", {}).get(GUARD_FAIL, 0) > 0:
+            guard_failed = True
+            anomalies.extend(g_resp.anomalies)
+
     next_actions: list[str] = []
     if not ready and cap.get("install"):
         next_actions.append(f"Install: {cap['install']}")
+    elif ready and linked_guards and not with_guard:
+        next_actions.append(f"Run performance baseline guard: cngpu cap check {cap['id']} --with-guard --json")
     elif ready and cap.get("verify_cmd"):
         next_actions.append(f"Full verify: {cap['verify_cmd']}")
+
+    final_status = "fail" if (not ready or guard_failed) else "ok"
+    final_exit = EXIT_ENV_FAIL if not ready else (EXIT_CHECK_FAIL if guard_failed else EXIT_OK)
 
     return AgentResponse(
         command="cap check",
         backend=backend.name,
-        status="ok" if ready else "fail",
-        exit_code=EXIT_OK if ready else EXIT_ENV_FAIL,
+        status=final_status,
+        exit_code=final_exit,
         elapsed_ms=timer.elapsed_ms,
-        summary=f"Capability `{cap['id']}` is {'ready' if ready else 'not ready'} (python_module={py_mod or 'n/a'}, local_path={local_path or 'none'}).",
+        summary=(
+            f"Capability `{cap['id']}` is {'ready' if ready else 'not ready'}"
+            f"{' (guard FAILED)' if guard_failed else (' (guard checked)' if guard_report else '')} "
+            f"(python_module={py_mod or 'n/a'}, local_path={local_path or 'none'})."
+        ),
         facts={
             "id": cap["id"],
             "ready": ready,
             "python_module": py_mod,
             "local_path": local_path,
             "import_check": import_check,
+            "linked_guards": linked_guards,
+            "guard": guard_report,
             "install": cap.get("install"),
             "verify_cmd": cap.get("verify_cmd"),
         },

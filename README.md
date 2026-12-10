@@ -2,9 +2,10 @@
 
 **`cngpu-kit`** is a zero-dependency pure-Python CLI (`cngpu`) + agent playbook (`SKILL.md` / `AGENTS.md`) built as a **common control plane across Chinese domestic GPUs**, shipping **4 per-card packs** out of the box (`mtt-s5000`, `thead-zhenwu-810e`, `mtt-s4000`, `dcu-z100`).
 
-It answers the two core questions an AI coding agent faces on a domestic GPU server:
+It answers the three core questions an AI coding agent faces on a domestic GPU server:
 1. **"What ready-made wheels/kernels already exist for my task on this card?"** → **`cngpu cap`** (live availability check, install command, minimal code snippet, and verify command across built-in packs + live `cngpu.yaml` manifests)
 2. **"Which known SDK/compiler/driver bugs are alive here, and how do I fix them?"** → **`cngpu selftest`** (4-state calibrated executable version matrix + `--diff` across SDK upgrades) + **`cngpu fix`** (executable env vars, build flags, and git patches)
+3. **"Did my install/change actually hit the verified performance & accuracy baseline?"** → **`cngpu guard`** & **`cngpu cap check --with-guard`** (calibrated 4-state regression gate; uncalibrated passes downgrade to `inconclusive`)
 
 ---
 
@@ -13,7 +14,7 @@ It answers the two core questions an AI coding agent faces on a domestic GPU ser
 | Card Pack (`--card`) | Aliases | Capabilities (`cap`) | Errata (`kb` / `fix`) | Executable `selftest` Probes | Backend Delegation |
 |---|---|---:|---:|---|---|
 | **`mtt-s5000`** *(Moore Threads MTT S5000, `mp_31`)* | `s5000`, `musa_s5000` | **19** (`s5000-infra`, `s5000-sim-lab`, 4 community repos) | **21** | **10** (9 live-calibrated on MUSA 5.2.0 + 4 `--experimental`) | `s5000_opt.{doctor,profiler}` |
-| **`thead-zhenwu-810e`** *(Alibaba T-Head Zhenwu 810E PPU, `ppu_10`)* | `ppu`, `810e`, `zw810e` | **10** (`zw810e-infra` 7 tracks + `vllm-sail` / `sglang-for-sail`) | **10** | **6** (`ppu_probes.py`: envsetup, hgcc, VMM/alloc, CPFS, meminfo, batch drift — pending live calibration so negatives emit `inconclusive`) | `ppu_opt.doctor` |
+| **`thead-zhenwu-810e`** *(Alibaba T-Head Zhenwu 810E PPU, `ppu_10`)* | `ppu`, `810e`, `zw810e` | **10** (`zw810e-infra` 7 tracks + `vllm-sail` / `sglang-for-sail`) | **10** | **6** (`ppu_probes.py`: **4 live-calibrated on PPU_SDK 2.0.0**, 2 honest `inconclusive`, archived baseline) | `ppu_opt.doctor` |
 | **`mtt-s4000`** *(Moore Threads MTT S4000, `mp_22`)* | `s4000`, `musa_s4000` | **4** (`lx6800/s4000-infra`) | **10** | `none` (lightweight KB + executable `apply` env/flags) | `mthreads-gmi` |
 | **`dcu-z100`** *(Hygon DCU Z100/Z100L, `gfx906`)* | `z100`, `dcu`, `hygon` | **3** (`sibadaaa/z100-vllm`) | **7** | `none` (lightweight KB + DTK 26.04 & 6 production env guards) | `hy-smi` / `rocm-smi` |
 
@@ -99,11 +100,47 @@ Archived snapshot: [`baselines/s5000-musa520-2026-12.json`](baselines/s5000-musa
 
 ---
 
+## Live Errata Baseline on Zhenwu 810E PPU (`PPU_SDK 2.0.0-715aa1`, Dec 2026)
+
+Archived snapshot: [`baselines/zhenwu810e-ppusdk200-2026-12.json`](baselines/zhenwu810e-ppusdk200-2026-12.json) (**6.9 s**, `3 present / 1 absent / 4 skipped / 2 inconclusive`, live idle `PPU-ZW810E` `Driver 2.1.0-ra1f23041713` / `HGGC 13.0` / `torch 2.6.0`, auto-detected by `cngpu --card auto`).
+
+| KB ID | Suite | Live Verdict (`PPU_SDK 2.0.0`) | Runtime | Notes / Calibration |
+|---|---|---|---:|---|
+| `PPU-ENV-001` | `static` | **`absent`** *(with `envsetup.sh`)* | 0.1 ms | Positively calibrated: `present` in default unsourced shell → `absent` after `source /usr/local/PPU_SDK/envsetup.sh` |
+| `PPU-HGCC-001` | `static` | **`present`** (`hgcc --help` defaults to `ppu0015`) | 7.7 ms | Live-calibrated (`810E` requires `--offload-arch=ppu001`) |
+| `PPU-MEM-001` | `runtime` | **`present`** (`cudaMemGetInfo` `free - total = +19.29 MiB`) | 2.15 s | Live-calibrated (`103099445232 > 103079215104`) |
+| `PPU-DET-001` | `runtime` | **`present`** (`BF16 linear BS=1 vs BS=32 max_abs_diff = 0.062500`) | 4.73 s | Live-calibrated; fixed to `0.0` via `ppu_opt.batch_invariant_mode()` |
+| `PPU-VMM-001` | `static` | `inconclusive` (`expandable_segments:True` unset; uncalibrated) | 0.1 ms | Calibration gate protects against uncalibrated negative |
+| `PPU-FS-001` | `static` | `inconclusive` (no CPFS/NFS cache vars set; uncalibrated) | 0.1 ms | Calibration gate protects against uncalibrated negative |
+| 4 entries | `none` | `skipped` (`PPU-RDMA-001`, `PPU-BAREX-001`, `PPU-FP8-001`, `PPU-ROPE-001`) | 0 ms | `cngpu --card ppu fix show PPU-RDMA-001` resolves local Mooncake patches |
+
+---
+
+## Calibrated Performance Regression Gate (`cngpu guard` & `cap check --with-guard`)
+
+Same calibration invariant as `selftest`: a guard may only emit `pass` if `calibrated_regression` proves it returns `fail` (`exit_code=3`) on a known degraded configuration; uncalibrated passes downgrade to `inconclusive`.
+
+```bash
+cngpu guard list --json
+cngpu run --gpus 1 --timeout 120 --json -- cngpu guard run --json
+cngpu run --gpus 1 --timeout 120 --json -- cngpu cap check s5000-moe-fusion --with-guard --json
+```
+
+| Guard ID | Linked Capability | Baseline (`results/*.json`) | Floor | Live Good (MTT S5000) | Live Degraded Calibration (`--degraded` → `FAIL`) |
+|---|---|---:|---:|---|---|
+| `s5000-guard-hbm-bw` | `s5000-opt-runtime` | `1,327.5 GB/s` | `1,000 GB/s` | **`1,312.8 GB/s`** (`exact_copy=True`) | Host-bounce copy: **`5.63 GB/s`** (`233×` drop → `fail`) |
+| `s5000-guard-bf16-gemm` | `s5000-bf16-gemm` | `379.4 TFLOPS` | `260 TFLOPS` | **`365.5 TFLOPS`** (`max_err=1.2e-4`) | FP32 non-TC matmul: **`23.64 TFLOPS`** (`15.5×` drop → `fail`) |
+| `s5000-guard-moe-fusion` | `s5000-moe-fusion` | `1,007.8 GB/s` | `600 GB/s` | **`931.0 GB/s`** (`45.3 us, cos=0.99973`) | Eager PyTorch quant: **`96.91 GB/s`** (`9.6×` drop → `fail`) |
+| `s5000-guard-batch-camera` | `s5000-batch-camera` | `786,502 FPS` | `300,000 FPS` | **`893,771 FPS`** (`native_mp31, rgb_std=0.14`) | `MUSA_VISION_BACKEND=warp`: **`61,272 FPS`** (`14.6×` drop → `fail`) |
+
+---
+
 ## Commands (All Support `--json` and Human-Readable Output)
 
 | Command | Purpose |
 |---|---|
-| **`cngpu cap {search,show,check} --json`** | Find reusable per-card kernels/wheels by task, check live local availability, and get install + minimal code snippet + verify commands. |
+| **`cngpu cap {search,show,check} [--with-guard] --json`** | Find reusable per-card kernels/wheels by task, check live local availability, and optionally gate against calibrated performance baselines. |
+| **`cngpu guard {list,run} [--id ...] [--cap ...] [--degraded] --json`** | Run calibrated 4-state (`pass`/`fail`/`skipped`/`inconclusive`) performance & accuracy regression guards backed by `results/*.json`. |
 | **`cngpu selftest [--suite ...] [--experimental] [--out f] [--diff base.json] --json`** | Run executable errata probes, emit a 4-state SDK version matrix, and diff across driver/MUSA upgrades. |
 | **`cngpu fix {show,apply,verify} <ID> [--patch-target DIR] [-- cmd...] --json`** | Show or apply executable `env` / `build_flags` / git patches, and verify `present → absent`. |
 | **`cngpu doctor [--quick] [--require-gpu] --json`** | Delegates to `s5000_opt.doctor` when installed (builtin stdlib fallback). Consistent severity/status/exit-code contract. |

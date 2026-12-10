@@ -12,6 +12,7 @@ from .commands.bench_ab import format_bench_ab_human, run_bench_ab
 from .commands.cap import format_cap_human, run_cap_check, run_cap_search, run_cap_show
 from .commands.doctor import format_doctor_human, run_doctor
 from .commands.fix import format_fix_human, run_fix_apply, run_fix_show, run_fix_verify
+from .commands.guard import format_guard_human, run_guard, run_guard_list
 from .commands.inspect_elf import format_inspect_elf_human, run_inspect_elf
 from .commands.kb import (
     format_kb_human,
@@ -233,7 +234,24 @@ def build_parser() -> argparse.ArgumentParser:
     p_cchk = cap_sub.add_parser("check", help="Verify whether a capability is importable or locally ready in this environment")
     p_cchk.add_argument("cap_id", help="Capability ID (e.g. s5000-moe-fusion, s5000-warp-wheel)")
     p_cchk.add_argument("--manifest-dir", type=Path, action="append", default=None, help="Additional directory/file to scan for cngpu.yaml")
+    p_cchk.add_argument("--with-guard", action="store_true", help="Also run linked performance baseline guard(s) if capability is ready")
     p_cchk.add_argument("--json", action="store_true", dest="as_json", default=argparse.SUPPRESS, help="Emit structured JSON envelope")
+
+    # 13. guard (calibrated performance & accuracy regression gate)
+    p_grd = sub.add_parser("guard", help="Calibrated performance & accuracy regression gate backed by verified baselines")
+    p_grd.add_argument("--json", action="store_true", dest="as_json", default=argparse.SUPPRESS, help="Emit structured JSON envelope")
+    grd_sub = p_grd.add_subparsers(dest="guard_cmd", required=True)
+
+    p_gl = grd_sub.add_parser("list", help="List configured performance regression guards for the current card")
+    p_gl.add_argument("--cap", type=str, default=None, help="Filter guards linked to a capability ID")
+    p_gl.add_argument("--json", action="store_true", dest="as_json", default=argparse.SUPPRESS, help="Emit structured JSON envelope")
+
+    p_gr = grd_sub.add_parser("run", help="Run calibrated performance & accuracy regression guards")
+    p_gr.add_argument("--id", dest="guard_ids", action="append", default=None, help="Specific guard ID(s) to run")
+    p_gr.add_argument("--cap", type=str, default=None, help="Run guard(s) linked to a capability ID")
+    p_gr.add_argument("--degraded", action="store_true", help="Run known degraded configuration to calibrate/verify regression sensitivity")
+    p_gr.add_argument("--timeout", type=float, default=None, help="Override per-guard timeout seconds")
+    p_gr.add_argument("--json", action="store_true", dest="as_json", default=argparse.SUPPRESS, help="Emit structured JSON envelope")
 
     return parser
 
@@ -426,8 +444,21 @@ def _dispatch(args: argparse.Namespace, *, as_json: bool, compact: bool) -> int:
         elif args.cap_cmd == "show":
             resp = run_cap_show(backend, args.cap_id, manifest_dirs=args.manifest_dir)
         else:
-            resp = run_cap_check(backend, args.cap_id, manifest_dirs=args.manifest_dir)
+            resp = run_cap_check(backend, args.cap_id, manifest_dirs=args.manifest_dir, with_guard=args.with_guard)
         return _emit(resp, as_json=as_json, compact=compact, human_fn=format_cap_human)
+
+    if args.command == "guard":
+        if args.guard_cmd == "list":
+            resp = run_guard_list(backend, cap_id=args.cap)
+        else:
+            resp = run_guard(
+                backend,
+                guard_ids=args.guard_ids,
+                cap_id=args.cap,
+                degraded=args.degraded,
+                timeout_s=args.timeout,
+            )
+        return _emit(resp, as_json=as_json, compact=compact, human_fn=format_guard_human)
 
     return EXIT_ERROR
 

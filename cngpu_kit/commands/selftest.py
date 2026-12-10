@@ -122,7 +122,18 @@ def diff_selftest_matrices(baseline: dict[str, Any], current: dict[str, Any]) ->
     base_env = baseline.get("environment", {})
     curr_env = current.get("environment", {})
     env_diff: dict[str, dict[str, Any]] = {}
-    for key in ("driver_version", "mthreads_gmi_version", "musa_sdk_version", "mcc_version", "kernel", "gpu_model"):
+    for key in (
+        "driver_version",
+        "mthreads_gmi_version",
+        "musa_sdk_version",
+        "mcc_version",
+        "ppu_sdk_version",
+        "hggc_version",
+        "ppu_clang_version",
+        "nvcc_version",
+        "kernel",
+        "gpu_model",
+    ):
         if base_env.get(key) != curr_env.get(key):
             env_diff[key] = {"baseline": base_env.get(key), "current": curr_env.get(key)}
 
@@ -216,7 +227,7 @@ def run_selftest(
             summary=f"No errata entries matched --id {sorted(wanted_ids)}.",
         )
 
-    environment = collect_environment()
+    environment = collect_environment(card_id=card_id)
     results: list[dict[str, Any]] = []
     counts = {
         VERDICT_PRESENT: 0,

@@ -73,6 +73,108 @@ def _parse_int(tok: str) -> int | None:
     return int(m.group(0)) if m else None
 
 
+def _parse_ppu_smi_q(text: str) -> tuple[dict[str, str | None], list[GPUInfo]]:
+    meta: dict[str, str | None] = {
+        "driver_version": None,
+        "hggc_version": None,
+        "sdk_version": None,
+    }
+    gpus: list[GPUInfo] = []
+    cur: dict[str, Any] | None = None
+    section: str | None = None
+
+    def _flush() -> None:
+        if cur is None:
+            return
+        total = cur.get("total_mib")
+        used = cur.get("used_mib")
+        if total is not None and used is not None:
+            gpus.append(
+                GPUInfo(
+                    index=len(gpus),
+                    name=str(cur.get("name") or "PPU-ZW810E"),
+                    memory_used_mib=int(used),
+                    memory_total_mib=int(total),
+                    utilization_pct=cur.get("util_pct"),
+                    bus_id=cur.get("bus_id"),
+                )
+            )
+
+    for raw in text.splitlines():
+        line = raw.rstrip()
+        stripped = line.strip()
+        if not stripped:
+            continue
+        indent = len(line) - len(line.lstrip(" "))
+
+        if indent == 0 and ":" in stripped and not stripped.startswith("PPU "):
+            k, v = [p.strip() for p in stripped.split(":", 1)]
+            kl = k.lower()
+            if kl == "driver version":
+                meta["driver_version"] = v
+            elif kl == "hggc version":
+                meta["hggc_version"] = v
+            elif kl == "sdk version":
+                meta["sdk_version"] = v
+            continue
+
+        m_hdr = re.match(r"^PPU\s+([0-9A-Fa-f:.]+)\s*$", stripped)
+        if indent == 0 and m_hdr:
+            _flush()
+            cur = {"bus_id": m_hdr.group(1)}
+            section = None
+            continue
+
+        if cur is None:
+            continue
+
+        if ":" not in stripped:
+            section = stripped.lower()
+            continue
+
+        k, v = [p.strip() for p in stripped.split(":", 1)]
+        kl = k.lower()
+        if kl == "product name":
+            cur["name"] = v
+        elif kl == "bus id" and not cur.get("bus_id"):
+            cur["bus_id"] = v
+        elif section == "memory usage":
+            if kl == "total":
+                cur["total_mib"] = _parse_int(v)
+            elif kl == "used":
+                cur["used_mib"] = _parse_int(v)
+        elif section == "utilization":
+            if kl in ("ppu", "core") and cur.get("util_pct") is None:
+                cur["util_pct"] = _parse_int(v)
+
+    _flush()
+    return meta, gpus
+
+
+def _parse_ppu_smi_table(text: str) -> list[GPUInfo]:
+    """Fallback parser for plain `ppu-smi` summary table."""
+    gpus: list[GPUInfo] = []
+    lines = text.splitlines()
+    for i, ln in enumerate(lines):
+        m = re.match(r"^\|\s*(\d+)\s+(PPU-[\w-]+|[\w-]+)\s+.*?\|\s*([0-9A-Fa-f:.]+)\s*\|", ln)
+        if not m:
+            continue
+        idx = int(m.group(1))
+        name = m.group(2).strip()
+        bus_id = m.group(3).strip()
+        used, total, util = 0, 98304, None
+        if i + 1 < len(lines):
+            nxt = lines[i + 1]
+            m_mem = re.search(r"(\d+)\s*MiB\s*/\s*(\d+)\s*MiB", nxt)
+            if m_mem:
+                used, total = int(m_mem.group(1)), int(m_mem.group(2))
+            m_util = re.search(r"(\d+)\s*%", nxt)
+            if m_util:
+                util = int(m_util.group(1))
+        gpus.append(GPUInfo(index=idx, name=name, memory_used_mib=used, memory_total_mib=total, utilization_pct=util, bus_id=bus_id))
+    return gpus
+
+
 class Ppu810eBackend(HardwareBackend):
     name = "ppu_810e"
     card_id = "thead_zhenwu_810e"
@@ -90,43 +192,48 @@ class Ppu810eBackend(HardwareBackend):
     def hardware_invariants(self) -> dict[str, Any]:
         return dict(PPU_810E_HARDWARE_INVARIANTS)
 
+    def _query_ppu_smi(self) -> tuple[dict[str, str | None], list[GPUInfo]]:
+        smi = _find_ppu_smi()
+        if not smi:
+            return {}, []
+        rc, out, _ = _run_cmd([smi, "-q"], timeout=8.0)
+        if rc == 0 and out:
+            meta, gpus = _parse_ppu_smi_q(out)
+            if gpus:
+                return meta, gpus
+        rc2, out2, _ = _run_cmd([smi], timeout=8.0)
+        if rc2 == 0 and out2:
+            return {}, _parse_ppu_smi_table(out2)
+        return {}, []
+
     def list_gpus(self) -> list[GPUInfo]:
-        smi = _find_ppu_smi() or shutil.which("nvidia-smi")
+        _, gpus = self._query_ppu_smi()
+        return gpus
+
+    def list_compute_apps(self) -> list[dict[str, Any]]:
+        smi = _find_ppu_smi()
         if not smi:
             return []
-        rc, out, _ = _run_cmd(
-            [
-                smi,
-                "--query-gpu=index,name,memory.used,memory.total,utilization.gpu,pci.bus_id",
-                "--format=csv,noheader",
-            ],
-            timeout=8.0,
-        )
+        rc, out, _ = _run_cmd([smi], timeout=8.0)
         if rc != 0 or not out:
             return []
-        gpus: list[GPUInfo] = []
+        apps: list[dict[str, Any]] = []
+        in_procs = False
         for line in out.splitlines():
-            parts = [p.strip() for p in line.split(",")]
-            if len(parts) < 4:
+            if "Processes:" in line:
+                in_procs = True
                 continue
-            idx = _parse_int(parts[0])
-            used = _parse_int(parts[2])
-            total = _parse_int(parts[3])
-            util = _parse_int(parts[4]) if len(parts) > 4 else None
-            bus_id = parts[5] if len(parts) > 5 else None
-            if idx is None or used is None or total is None:
+            if not in_procs or "No running processes" in line:
                 continue
-            gpus.append(
-                GPUInfo(
-                    index=idx,
-                    name=parts[1],
-                    memory_used_mib=used,
-                    memory_total_mib=total,
-                    utilization_pct=util,
-                    bus_id=bus_id,
-                )
-            )
-        return gpus
+            m = re.match(r"^\|\s*(\d+)\s+\S+\s+\S+\s+(\d+)\s+\S+\s+(\S+)\s+(\d+)\s*MiB", line)
+            if m:
+                apps.append({
+                    "gpu_index": int(m.group(1)),
+                    "pid": int(m.group(2)),
+                    "process_name": m.group(3),
+                    "used_memory_mib": int(m.group(4)),
+                })
+        return apps
 
     def collect_doctor_facts(
         self,
@@ -136,7 +243,9 @@ class Ppu810eBackend(HardwareBackend):
     ) -> tuple[dict[str, Any], list[dict[str, Any]], list[str]]:
         anomalies: list[dict[str, Any]] = []
         next_actions: list[str] = []
-        gpus = self.list_gpus()
+        smi_meta, gpus = self._query_ppu_smi()
+        if not gpus:
+            gpus = self.list_gpus()
         idle_gpus = [g.index for g in gpus if g.is_idle]
         busy_gpus = [g.index for g in gpus if not g.is_idle]
 
@@ -212,6 +321,9 @@ class Ppu810eBackend(HardwareBackend):
                 "ppu_sdk": str(sdk_root),
                 "ppu_sdk_exists": sdk_root.is_dir(),
                 "ppu_smi": _find_ppu_smi(),
+                "driver_version": smi_meta.get("driver_version"),
+                "sdk_version": smi_meta.get("sdk_version"),
+                "hggc_version": smi_meta.get("hggc_version"),
                 "hgcc": shutil.which("hgcc") or (str(sdk_root / "bin" / "hgcc") if (sdk_root / "bin" / "hgcc").is_file() else None),
             },
             "gpus": {

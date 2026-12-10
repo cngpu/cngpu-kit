@@ -868,8 +868,12 @@ class TestMultiCardPacks(unittest.TestCase):
 
         entries = {e["id"]: e for e in load_errata(card_id="thead_zhenwu_810e")}
         self.assertEqual(len(entries), 10)
-        for e in entries.values():
-            self.assertIsNone(e["probe"].get("calibrated_positive"))
+        calibrated_ids = {"PPU-ENV-001", "PPU-HGCC-001", "PPU-MEM-001", "PPU-DET-001"}
+        for eid, e in entries.items():
+            if eid in calibrated_ids:
+                self.assertIsNotNone(e["probe"].get("calibrated_positive"), f"{eid} should have live calibration")
+            else:
+                self.assertIsNone(e["probe"].get("calibrated_positive"), f"{eid} should remain uncalibrated")
 
         # Even if PPU host check is mocked true and alloc_conf is clean (raw absent),
         # calibration gate MUST downgrade to inconclusive.
@@ -901,6 +905,118 @@ class TestMultiCardPacks(unittest.TestCase):
         self.assertEqual(len(anoms), 1)
         self.assertEqual(anoms[0]["code"], "PPU_ENVSETUP")
         self.assertIn("envsetup.sh", acts[0])
+
+    def test_archived_zhenwu810e_baseline_snapshot_and_ppu_smi_parser(self) -> None:
+        from cngpu_kit.backends.ppu_810e import _parse_ppu_smi_q
+
+        snap_path = Path(__file__).resolve().parent.parent / "baselines" / "zhenwu810e-ppusdk200-2026-12.json"
+        self.assertTrue(snap_path.is_file())
+        snap = json.loads(snap_path.read_text(encoding="utf-8"))
+        self.assertEqual(snap["schema_version"], "cngpu-selftest/v1")
+        self.assertEqual(snap["backend"], "ppu_810e")
+        self.assertEqual(snap["environment"]["gpu_model"], "PPU-ZW810E")
+        self.assertEqual(snap["environment"]["ppu_sdk_version"], "2.0.0-715aa1")
+        self.assertEqual(snap["environment"]["driver_version"], "2.1.0-ra1f23041713")
+        self.assertEqual(len(snap["results"]), 10)
+        self.assertEqual(sum(snap["counts"].values()), 10)
+        self.assertGreaterEqual(snap["counts"]["present"], 3)
+
+        sample_q = "\n".join([
+            "Driver Version : 2.1.0-ra1f23041713",
+            "HGGC Version   : 13.0",
+            "SDK Version    : 2.0.0-715aa1",
+            "PPU 00000000:0B:00.0",
+            "    Product Name : PPU-ZW810E",
+            "    Memory Usage",
+            "        Total : 98304 MiB",
+            "        Used  : 1 MiB",
+            "    Utilization",
+            "        Ppu   : 0 %",
+        ])
+        meta, gpus = _parse_ppu_smi_q(sample_q)
+        self.assertEqual(meta["driver_version"], "2.1.0-ra1f23041713")
+        self.assertEqual(len(gpus), 1)
+        self.assertEqual(gpus[0].name, "PPU-ZW810E")
+        self.assertEqual(gpus[0].memory_total_mib, 98304)
+        self.assertTrue(gpus[0].is_idle)
+
+
+class TestCapabilitySchemaAndGuard(unittest.TestCase):
+    def test_all_card_capabilities_have_aligned_required_fields(self) -> None:
+        from cngpu_kit.commands.kb import load_capabilities
+
+        required_nonempty = ("id", "card", "title", "name", "kind", "type", "summary", "source_repo", "verified_by")
+        for card_id in ("mtt_s5000", "thead_zhenwu_810e", "mtt_s4000", "dcu_z100"):
+            caps = load_capabilities(card_id=card_id)
+            self.assertGreater(len(caps), 0, f"Empty capabilities for {card_id}")
+            for c in caps:
+                for field in required_nonempty:
+                    val = c.get(field)
+                    self.assertTrue(isinstance(val, str) and val.strip(), f"{card_id}/{c.get('id')} missing {field!r}")
+                self.assertEqual(c["title"], c["name"])
+                self.assertIsInstance(c.get("tasks"), list)
+                self.assertGreater(len(c["tasks"]), 0)
+
+    def test_guard_uncalibrated_pass_downgrades_to_inconclusive(self) -> None:
+        from unittest import mock
+        from cngpu_kit.commands.guard import (
+            GUARD_FAIL,
+            GUARD_INCONCLUSIVE,
+            GUARD_PASS,
+            GuardResult,
+            run_guard,
+            run_single_guard,
+        )
+
+        fake_pass = lambda spec, timeout_s, degraded: GuardResult(
+            spec["id"], spec["capability_id"], spec["title"], GUARD_PASS, 2.0,
+            measured=1200.0, unit="GB/s", baseline_value=1300.0, min_value=1000.0, accuracy_ok=True, detail="ok",
+        )
+        uncal_spec = {
+            "id": "s5000-guard-test-uncal",
+            "capability_id": "s5000-bf16-gemm",
+            "title": "Uncalibrated guard",
+            "impl": "fake_guard_uncal",
+            "unit": "GB/s",
+            "baseline_value": 1300.0,
+            "min_value": 1000.0,
+            "calibrated_regression": None,
+        }
+        cal_spec = {
+            **uncal_spec,
+            "id": "s5000-guard-test-cal",
+            "calibrated_regression": {"date": "2026-12-10", "evidence": "degraded config failed"},
+        }
+        with mock.patch.dict("cngpu_kit.commands.guard._GUARD_REGISTRY", {"fake_guard_uncal": fake_pass}):
+            res_uncal = run_single_guard(uncal_spec)
+            self.assertEqual(res_uncal.verdict, GUARD_INCONCLUSIVE)
+            self.assertEqual(res_uncal.evidence.get("uncalibrated_raw_verdict"), GUARD_PASS)
+
+            res_cal = run_single_guard(cal_spec)
+            self.assertEqual(res_cal.verdict, GUARD_PASS)
+
+        # Degraded fail returns exit_code=3 (EXIT_CHECK_FAIL)
+        fake_fail = lambda spec, timeout_s, degraded: GuardResult(
+            spec["id"], spec["capability_id"], spec["title"], GUARD_FAIL, 2.0,
+            measured=20.0, unit="GB/s", baseline_value=1300.0, min_value=1000.0, accuracy_ok=True, detail="regressed",
+        )
+        with mock.patch("cngpu_kit.commands.guard.load_guards", return_value=[cal_spec]), \
+             mock.patch.dict("cngpu_kit.commands.guard._GUARD_REGISTRY", {"fake_guard_uncal": fake_fail}):
+            resp = run_guard(_FakeBackend())
+            self.assertEqual(resp.exit_code, 3)
+            self.assertEqual(resp.facts["counts"]["fail"], 1)
+
+    def test_guard_list_cli_and_cap_check_with_guard_wiring(self) -> None:
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            rc = main(["guard", "list", "--json"])
+        self.assertEqual(rc, EXIT_OK)
+        d = json.loads(buf.getvalue())
+        self.assertGreaterEqual(d["facts"]["count"], 4)
+        ids = {g["id"] for g in d["facts"]["guards"]}
+        self.assertIn("s5000-guard-bf16-gemm", ids)
+        self.assertIn("s5000-guard-moe-fusion", ids)
+        self.assertIn("s5000-guard-batch-camera", ids)
 
 
 if __name__ == "__main__":

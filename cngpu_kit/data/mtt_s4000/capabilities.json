@@ -6,8 +6,18 @@
     {
       "id": "s4000-opt-runtime",
       "card": "mtt-s4000",
+      "title": "S4000 Runtime Optimization & vLLM Patch Suite (s4000_opt)",
       "name": "S4000 Runtime Optimization & vLLM Patch Suite (s4000_opt)",
-      "tasks": ["vllm", "llm-inference", "serving", "block-size", "diagnostics", "runtime"],
+      "kind": "runtime",
+      "type": "runtime-patch",
+      "tasks": [
+        "vllm",
+        "llm-inference",
+        "serving",
+        "block-size",
+        "diagnostics",
+        "runtime"
+      ],
       "summary": "Drop-in MTT S4000 runtime kit enforcing block_size=32 (avoiding 36.2x block_size=16 paged-attention collapse), guarded attention backend selection, and mp_22 diagnostics.",
       "source_repo": "lx6800/s4000-infra",
       "repo_path": "s4000_opt",
@@ -21,8 +31,17 @@
     {
       "id": "s4000-int8-gemm",
       "card": "mtt-s4000",
+      "title": "Native mp_22 INT8 GEMM (replacing scalar torch._int_mm)",
       "name": "Native mp_22 INT8 GEMM (replacing scalar torch._int_mm)",
-      "tasks": ["int8", "gemm", "quantization", "kernel", "inference"],
+      "kind": "kernel",
+      "type": "kernel-package",
+      "tasks": [
+        "int8",
+        "gemm",
+        "quantization",
+        "kernel",
+        "inference"
+      ],
       "summary": "Native MUSA mp_22 INT8 GEMM kernel bypassing torch._int_mm's 0.50 TOPS scalar fallback on MTT S4000.",
       "source_repo": "lx6800/s4000-infra",
       "repo_path": "kernels",
@@ -36,8 +55,17 @@
     {
       "id": "s4000-pcie-dma-overlap",
       "card": "mtt-s4000",
+      "title": "S4000 PCIe P2P DMA Overlap & KV Offload Recipes",
       "name": "S4000 PCIe P2P DMA Overlap & KV Offload Recipes",
-      "tasks": ["pcie", "dma", "overlap", "kv-cache", "multi-gpu"],
+      "kind": "recipe",
+      "type": "dma-recipe",
+      "tasks": [
+        "pcie",
+        "dma",
+        "overlap",
+        "kv-cache",
+        "multi-gpu"
+      ],
       "summary": "Exploits MTT S4000 pure PCIe P2P topology (MPB 45.8 GB/s, NODE 31.4 GB/s) where PCIe DMA overlaps compute at 99.4–100% vs MCCL 0.5–3.6%.",
       "source_repo": "lx6800/s4000-infra",
       "repo_path": "microbench",
@@ -51,8 +79,17 @@
     {
       "id": "s4000-roofline-microbench",
       "card": "mtt-s4000",
+      "title": "MTT S4000 Hardware Characterization & Microbenchmarks",
       "name": "MTT S4000 Hardware Characterization & Microbenchmarks",
-      "tasks": ["roofline", "microbench", "bandwidth", "diagnostics", "characterization"],
+      "kind": "tool",
+      "type": "microbench",
+      "tasks": [
+        "roofline",
+        "microbench",
+        "bandwidth",
+        "diagnostics",
+        "characterization"
+      ],
       "summary": "Reference mp_22 hardware characterization (56 MPs, 48 GiB GDDR6 @ 699.9 GB/s, 24 MB L2 @ 780.5 GB/s, BF16 77.35 TFLOPS) and troubleshooting suite.",
       "source_repo": "lx6800/s4000-infra",
       "repo_path": "microbench",

@@ -1,0 +1,175 @@
+{
+  "schema_version": "cngpu-selftest/v1",
+  "backend": "ppu_810e",
+  "environment": {
+    "timestamp_utc": "2026-12-10T06:34:25Z",
+    "hostname": "zhenwu810e-1gpu-node",
+    "kernel": "5.10.134-013.9.kangaroo.al8.x86_64",
+    "os": "Linux-5.10.134-013.9.kangaroo.al8.x86_64-x86_64-with-glibc2.39",
+    "python": "3.12.3",
+    "gpu_model": "PPU-ZW810E",
+    "gpu_arch": "ppu_10 (Beethoven)",
+    "gpu_count": 1,
+    "driver_version": "2.1.0-ra1f23041713",
+    "ppu_sdk_version": "2.0.0-715aa1",
+    "hggc_version": "13.0",
+    "ppu_clang_version": "clang version 13.0.1 (2.0.0-715aa1)",
+    "nvcc_version": "12.8",
+    "ppu_smi_version": "T-Head ppu-smi version v1.22",
+    "packages": {
+      "torch": "2.6.0",
+      "vllm": "0.7.2+cu128",
+      "vllm_sail": null,
+      "sglang": "0.4.6.post1",
+      "triton": "3.1.0",
+      "ppu_opt": null
+    }
+  },
+  "counts": {
+    "present": 3,
+    "absent": 1,
+    "skipped": 4,
+    "inconclusive": 2
+  },
+  "results": [
+    {
+      "kb_id": "PPU-ENV-001",
+      "suite": "static",
+      "kind": "static",
+      "verdict": "absent",
+      "elapsed_ms": 0.05,
+      "detail": "PPU_SDK and LD_LIBRARY_PATH are configured.",
+      "evidence": {
+        "PPU_SDK": "/usr/local/PPU_SDK",
+        "ld_configured": true
+      },
+      "title": "Unsourced /usr/local/PPU_SDK/envsetup.sh triggers libhggcrt1.so errors and missing CUDA libs",
+      "source_repo": "cngpu/zw810e-infra",
+      "verified_by": "local-hw"
+    },
+    {
+      "kb_id": "PPU-HGCC-001",
+      "suite": "static",
+      "kind": "static",
+      "verdict": "present",
+      "elapsed_ms": 7.71,
+      "detail": "hgcc default --gpu-architecture=ppu0015 (810E requires ppu001).",
+      "evidence": {
+        "hgcc": "/usr/local/PPU_SDK/bin/hgcc",
+        "default_arch": "ppu0015"
+      },
+      "title": "hgcc defaults to ppu0015 (wrong arch for 810E) and rejects -shared",
+      "source_repo": "cngpu/zw810e-infra",
+      "verified_by": "local-hw"
+    },
+    {
+      "kb_id": "PPU-VMM-001",
+      "suite": "static",
+      "kind": "static",
+      "verdict": "inconclusive",
+      "elapsed_ms": 0.06,
+      "detail": "expandable_segments:True is not set in PYTORCH_CUDA_ALLOC_CONF. [downgraded from absent: probe has no recorded positive calibration; negative result cannot distinguish fixed-vs-weak-probe]",
+      "evidence": {
+        "PYTORCH_CUDA_ALLOC_CONF": "",
+        "uncalibrated_raw_verdict": "absent"
+      },
+      "title": "PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True breaks Barex RDMA/IPC on 810E (8 MiB VMM granularity)",
+      "source_repo": "cngpu/zw810e-infra",
+      "verified_by": "local-hw"
+    },
+    {
+      "kb_id": "PPU-FS-001",
+      "suite": "static",
+      "kind": "static",
+      "verdict": "inconclusive",
+      "elapsed_ms": 0.03,
+      "detail": "No configured TMPDIR/TRITON_CACHE_DIR/TORCHINDUCTOR_CACHE_DIR sits on CPFS/NFS. [downgraded from absent: probe has no recorded positive calibration; negative result cannot distinguish fixed-vs-weak-probe]",
+      "evidence": {
+        "checked": {},
+        "uncalibrated_raw_verdict": "absent"
+      },
+      "title": "CPFS/NFS-backed TMPDIR or TRITON_CACHE_DIR causes Errno 116 stale file handle crashes",
+      "source_repo": "cngpu/zw810e-infra",
+      "verified_by": "local-hw"
+    },
+    {
+      "kb_id": "PPU-RDMA-001",
+      "suite": "comm",
+      "kind": "none",
+      "verdict": "skipped",
+      "elapsed_ms": 0.0,
+      "detail": "Requires 2-node PAI-DLC vsolar_0 Barex RDMA fabric",
+      "evidence": {},
+      "title": "vsolar_0 SolarRDMA RegUserMr fails with BAREX_ERR_MR (3) for VRAM buffers > 64 MiB",
+      "source_repo": "cngpu/zw810e-infra",
+      "verified_by": "local-hw"
+    },
+    {
+      "kb_id": "PPU-BAREX-001",
+      "suite": "comm",
+      "kind": "none",
+      "verdict": "skipped",
+      "elapsed_ms": 0.0,
+      "detail": "Requires Mooncake C++ source tree inspection or live BAREX RPC bringup",
+      "evidence": {},
+      "title": "Upstream Mooncake -DUSE_BAREX=ON leaves desc.barex_port uninitialized stack garbage",
+      "source_repo": "cngpu/zw810e-infra",
+      "verified_by": "local-hw"
+    },
+    {
+      "kb_id": "PPU-MEM-001",
+      "suite": "runtime",
+      "kind": "micro",
+      "verdict": "present",
+      "elapsed_ms": 2147.03,
+      "detail": "PPU-ZW810E: free-total = +19.29 MiB.",
+      "evidence": {
+        "name": "PPU-ZW810E",
+        "free": 103099445232,
+        "total": 103079215104,
+        "delta_mib": 19.29
+      },
+      "title": "cudaMemGetInfo reports free > total (+19.29 MiB quirk on PPU-ZW810E)",
+      "source_repo": "cngpu/zw810e-infra",
+      "verified_by": "local-hw"
+    },
+    {
+      "kb_id": "PPU-DET-001",
+      "suite": "runtime",
+      "kind": "micro",
+      "verdict": "present",
+      "elapsed_ms": 4729.17,
+      "detail": "BF16 linear BS=1 vs BS=32 max_abs_diff=0.062500.",
+      "evidence": {
+        "max_abs_diff": 0.0625
+      },
+      "title": "BF16 Batch-1 vs Batch-N linear/attention outputs drift on PPU-ZW810E",
+      "source_repo": "cngpu/zw810e-infra",
+      "verified_by": "local-hw"
+    },
+    {
+      "kb_id": "PPU-FP8-001",
+      "suite": "runtime",
+      "kind": "none",
+      "verdict": "skipped",
+      "elapsed_ms": 0.0,
+      "detail": "Hardware architecture property (sm_80/ppu_10 lacks native FP8)",
+      "evidence": {},
+      "title": "No native FP8 torch._scaled_mm or Marlin kernel on PPU-ZW810E (ppu_10 / sm_80)",
+      "source_repo": "cngpu/zw810e-infra",
+      "verified_by": "local-hw"
+    },
+    {
+      "kb_id": "PPU-ROPE-001",
+      "suite": "runtime",
+      "kind": "none",
+      "verdict": "skipped",
+      "elapsed_ms": 0.0,
+      "detail": "Model-level training fusion recipe",
+      "evidence": {},
+      "title": "Non-contiguous qkv.unbind() views break naive 3D Vision RoPE kernels and blow up DiT HBM",
+      "source_repo": "cngpu/zw810e-infra",
+      "verified_by": "local-hw"
+    }
+  ]
+}
