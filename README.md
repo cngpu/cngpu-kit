@@ -1,6 +1,8 @@
-# `cngpu-kit` — Unified Agent-Native Infra CLI for Chinese Domestic GPUs
+# `cngpu` (`cngpu-kit`) — Unified Agent-Native Infra CLI for Chinese Domestic GPUs
 
-**`cngpu-kit`** is a zero-dependency pure-Python CLI (`cngpu`) + agent playbook (`SKILL.md` / `AGENTS.md`) built as a **common control plane across Chinese domestic GPUs**, shipping **4 per-card packs** out of the box (`mtt-s5000`, `thead-zhenwu-810e`, `mtt-s4000`, `dcu-z100`).
+> **琥珀核（Amber Core · [cngpu.org](https://cngpu.org)）** 国产算力卡开源社区官方命令行工具。零第三方依赖，纯 Python（3.10+），内置离线数据快照，用于查询国产算力卡真机验证过的开源库、运行校准勘误体检与性能基线回归检查。
+
+**`cngpu-kit`** (PyPI package: `cngpu`, CLI: `cngpu`) is a zero-dependency pure-Python CLI + agent playbook ([`SKILL.md`](https://github.com/cngpu/cngpu-kit/blob/main/SKILL.md) / [`AGENTS.md`](https://github.com/cngpu/cngpu-kit/blob/main/AGENTS.md)) built as a **common control plane across Chinese domestic GPUs**, shipping **4 per-card packs** out of the box (`mtt-s5000`, `thead-zhenwu-810e`, `mtt-s4000`, `dcu-z100`).
 
 It answers the three core questions an AI coding agent faces on a domestic GPU server:
 1. **"What ready-made wheels/kernels already exist for my task on this card?"** → **`cngpu cap`** (live availability check, install command, minimal code snippet, and verify command across built-in packs + live `cngpu.yaml` manifests)
@@ -46,9 +48,11 @@ Adding support for another domestic GPU (e.g., Ascend 910B/910C) only requires a
 ## Quick Start (Python >= 3.10, Zero Runtime Dependencies)
 
 ```bash
-git clone https://github.com/cngpu/cngpu-kit.git
-cd cngpu-kit
-pip install -e . --no-build-isolation
+pip install cngpu
+cngpu --version
+
+# Or install from source:
+# git clone https://github.com/cngpu/cngpu-kit.git && cd cngpu-kit && pip install -e . --no-build-isolation
 
 # 1. Discover ready-made kernels & wheels for your card (auto-detected or pass --card):
 cngpu cap search "batch camera" --json
@@ -59,8 +63,7 @@ cngpu --card dcu kb list --json
 # 2. Check/update synced cngpu-data snapshot & run executable errata selftest:
 cngpu data status --json
 cngpu data update --json
-cngpu run --gpus 1 --timeout 180 --json -- \
-  cngpu selftest --diff cngpu_kit/data_snapshot/baselines/mtt-s5000/musa520-2026-12-spyzss.json --fail-on-regression --json
+cngpu --card s5000 selftest --json
 cngpu --card ppu selftest --json
 ```
 
@@ -68,7 +71,7 @@ cngpu --card ppu selftest --json
 
 ## `mtt-s5000` Card Pack: Reusable Capabilities (`cngpu cap`)
 
-`cngpu cap` dynamically aggregates `provides:` entries from local/installed [`cngpu.yaml`](docs/cngpu-manifest-spec.md) manifests on top of `data/mtt_s5000/capabilities.json`, probing live local availability (`available`, `python_importable`, `local_path`):
+`cngpu cap` dynamically aggregates `provides:` entries from local/installed [`cngpu.yaml`](https://github.com/cngpu/cngpu-kit/blob/main/docs/cngpu-manifest-spec.md) manifests on top of `data/mtt_s5000/capabilities.json`, probing live local availability (`available`, `python_importable`, `local_path`):
 
 - **`cngpu/s5000-infra` (9 kernel packages + `s5000_opt`)**: `s5000-bf16-gemm`, `s5000-fp8-gemm`, `s5000-fa256-bwd`, `s5000-bsa-mp31`, `s5000-moe-fusion`, `s5000-kvcacheio`, `s5000-vmm-sleep`, `s5000-sglang-hicache`, `s5000-train-ops`, `s5000-opt-runtime`
 - **`cngpu/s5000-sim-lab` (5 robotics/vision stacks)**: `s5000-warp-wheel`, `s5000-batch-camera` (118,896 FPS native `mp_31` SMEM-BVH2 + LiDAR), `s5000-dist-rl` (8-GPU MCCL), `s5000-pbr-replicator`, `s5000-viser-3d`
@@ -97,7 +100,7 @@ Archived snapshot in `cngpu/cngpu-data`: [`baselines/mtt-s5000/musa520-2026-12-s
 | `S5000-SIM-003` | `static` | **`present`** (MUSA 5.2.0-server missing EGL/Vulkan GPU ICD) | 19 ms | **`present → absent`** (`MUJOCO_GL=disable`) |
 | `S5000-COMM-002` | `static` | `inconclusive` (`mt_peermem` loaded; container `dmesg` lacks boot ts; uncalibrated) | 2 ms | Safe `/proc/modules` check |
 | `S5000-SIM-001` | `runtime` | `inconclusive` (synthetic fixed/varied-size Warp loops stayed `+0.0 MiB`; moved to `--experimental`) | 560 ms | `WARP_MUSA_DISABLE_MEMPOOL=1` |
-| 10 entries | `none` | `skipped` (multi-node, full-model, or uncalibrated repros — 4 retry candidates via `--experimental`, excluded from main counts; see [QUESTIONS.md](QUESTIONS.md)) | 0 ms | `cngpu fix show <ID>` still works |
+| 10 entries | `none` | `skipped` (multi-node, full-model, or uncalibrated repros — 4 retry candidates via `--experimental`, excluded from main counts; see [QUESTIONS.md](https://github.com/cngpu/cngpu-kit/blob/main/QUESTIONS.md)) | 0 ms | `cngpu fix show <ID>` still works |
 
 ---
 
@@ -168,4 +171,4 @@ cngpu run --gpus 1 --timeout 120 --json -- cngpu cap check s5000-moe-fusion --wi
 
 ## License
 
-Apache-2.0 — see [LICENSE](LICENSE).
+Apache-2.0 — see [LICENSE](https://github.com/cngpu/cngpu-kit/blob/main/LICENSE).
