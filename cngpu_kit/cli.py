@@ -30,6 +30,7 @@ from .commands.opt import (
     run_opt_status,
 )
 from .commands.profile import format_profile_human, run_profile
+from .commands.roofline import format_roofline_human, run_roofline
 from .commands.run import DEFAULT_LEASE_DIR, format_run_human, run_command_leased
 from .commands.selftest import format_selftest_human, run_selftest
 from .commands.verify_media import format_verify_media_human, run_verify_media
@@ -267,6 +268,17 @@ def build_parser() -> argparse.ArgumentParser:
     p_du.add_argument("--source", type=Path, default=None, help="Optional local cngpu-data directory (for offline sync/testing)")
     p_du.add_argument("--json", action="store_true", dest="as_json", default=argparse.SUPPRESS, help="Emit structured JSON envelope")
 
+    # 15. roofline
+    p_roof = sub.add_parser("roofline", help="Measure accelerator bandwidth, GEMM, launch and transfer costs")
+    p_roof.add_argument("--quick", action="store_true", help="Use fewer sizes, shapes and repetitions")
+    p_roof.add_argument("--device", choices=("auto", "musa", "cuda", "npu", "mlu"), default="auto",
+                        help="PyTorch device type (auto tries musa, npu, mlu, cuda)")
+    p_roof.add_argument("--gpu", type=int, default=0, help="Visible device index (default: 0)")
+    p_roof.add_argument("--timeout", type=float, default=180, help="Worker timeout in seconds (default: 180)")
+    p_roof.add_argument("--out", type=Path, help="Write the full JSON envelope to FILE", metavar="FILE")
+    p_roof.add_argument("--json", action="store_true", dest="as_json", default=argparse.SUPPRESS,
+                        help="Emit structured JSON envelope")
+
     return parser
 
 
@@ -276,6 +288,11 @@ def _dispatch(args: argparse.Namespace, *, as_json: bool, compact: bool) -> int:
     except ValueError as exc:
         resp = AgentResponse(command="init", status="fail", exit_code=EXIT_ERROR, summary=str(exc))
         return _emit(resp, as_json=as_json, compact=compact, human_fn=lambda r: r.summary)
+
+    if args.command == "roofline":
+        resp = run_roofline(backend, quick=args.quick, device=args.device, gpu=args.gpu,
+                            timeout_s=args.timeout, out_path=args.out)
+        return _emit(resp, as_json=as_json, compact=compact, human_fn=format_roofline_human)
 
     if args.command == "doctor":
         resp = run_doctor(backend, quick=args.quick, require_gpu=args.require_gpu)

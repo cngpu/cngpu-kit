@@ -11,9 +11,13 @@ import tempfile
 import time
 import unittest
 from contextlib import redirect_stdout
+from types import SimpleNamespace
+from unittest import mock
 
 from cngpu_kit.backends.base import GPUInfo, HardwareBackend
 from cngpu_kit.cli import main
+from cngpu_kit.commands import _roofline_worker as worker
+from cngpu_kit.commands.roofline import analyze_roofline, format_roofline_human, run_roofline
 from cngpu_kit.commands.bench_ab import run_bench_ab
 from cngpu_kit.commands.inspect_elf import (
     ELF_MAGIC,
@@ -163,6 +167,211 @@ class TestCLIContract(unittest.TestCase):
         rc, data = self._run_cli(["kb", "show", "S5000-SIM-001", "--json"])
         self.assertEqual(rc, EXIT_OK)
         self.assertIn("enable_mempools_at_init", data["facts"]["entry"]["fix"])
+
+
+class TestRoofline(unittest.TestCase):
+    def setUp(self):
+        self.raw = {
+            "status": "ok",
+            "device": {"name": "Test PPU", "backend_type": "cuda", "device_index": 1, "vram_gib": 96},
+            "memory_sweep": [
+                {"tensor_mb": size, "rw_mb": 2 * size, "bw_gbs": bw}
+                for size, bw in [(4, 900), (16, 3000), (32, 2100), (64, 1800), (256, 900), (512, 1100)]
+            ],
+            "compute": {
+                "fp32": {"status": "ok", "peak_tflops": 20},
+                "bf16": {"status": "ok", "peak_tflops": 77},
+                "fp16": {"status": "ok", "peak_tflops": 80},
+                "int8": {"status": "ok", "peak_tops": 0.5},
+                "fp8": {"status": "unsupported", "reason": "no kernel"},
+            },
+            "launch_overhead": {"eager_us_per_op": 12, "graph_status": "unsupported",
+                                "graph_reason": "no capture"},
+            "pcie": {"pinned_h2d_gbs": 21, "pinned_d2h_gbs": 18, "pageable_h2d_gbs": 12},
+        }
+
+    def test_analysis(self):
+        result = analyze_roofline(self.raw)
+        self.assertEqual(result["hbm_bw_gbs"], 1000)
+        self.assertEqual(result["peak_l2_bw_gbs"], 3000)
+        # Ignore pre-peak drops and the sample exactly at 70%.
+        self.assertEqual(result["inferred_l2_cliff_mb"], 128)
+        self.assertEqual(result["ridge_point_flops_per_byte"], {"bf16": 77, "fp16": 80, "fp8": None})
+        self.assertTrue(result["int8_scalar_fallback_suspected"])
+        self.assertTrue(result["launch_cliff_warning"])
+        draft = result["hardware_invariants_draft"]
+        self.assertEqual(draft["int8_gemm_peak_tops"], 0.5)
+        self.assertEqual(draft["vram_gib_per_gpu"], 96)
+        self.assertEqual(draft["pcie_pinned_d2h_gb_s"], 18)
+        self.assertIsNone(draft["fp8_gemm_peak_tflops"])
+        self.assertIsNone(draft["graph_launch_us"])
+
+    def test_thresholds_and_partial_samples(self):
+        self.raw["memory_sweep"] = [{"tensor_mb": 64, "bw_gbs": 500}, {"tensor_mb": 32, "bw_gbs": 650},
+                                    {"tensor_mb": 256, "status": "unsupported"}]
+        self.raw["compute"]["bf16"] = {"status": "unsupported"}
+        self.raw["compute"]["int8"]["peak_tops"] = 40
+        self.raw["compute"]["fp8"] = {"status": "ok", "peak_tflops": 128}
+        self.raw["launch_overhead"] = {"graph_status": "ok", "graph_us_per_op": 2,
+                                       "eager_us_per_op": 8, "launch_cliff_ratio": 4}
+        result = analyze_roofline(self.raw)
+        self.assertEqual(result["hbm_bw_gbs"], 500)
+        self.assertIsNone(result["inferred_l2_cliff_mb"])
+        self.assertEqual(result["ridge_point_flops_per_byte"]["fp8"], 256)
+        self.assertFalse(result["int8_scalar_fallback_suspected"])
+        self.assertTrue(result["launch_cliff_warning"])
+        self.raw["compute"]["int8"]["peak_tops"] = 39
+        self.assertTrue(analyze_roofline(self.raw)["int8_scalar_fallback_suspected"])
+        self.raw["compute"]["int8"]["status"] = "unsupported"
+        self.assertFalse(analyze_roofline(self.raw)["int8_scalar_fallback_suspected"])
+        empty = analyze_roofline({})
+        self.assertFalse(empty["launch_cliff_warning"])
+        self.assertTrue(all(val is None for val in empty["hardware_invariants_draft"].values()))
+
+    @mock.patch("cngpu_kit.commands.roofline.collect_environment", return_value={"hostname": "test"})
+    @mock.patch("cngpu_kit.commands.roofline.subprocess.run")
+    def test_cli_snapshot(self, run, collect):
+        run.return_value = subprocess.CompletedProcess([], 0, "vendor banner\n" + json.dumps(self.raw) + "\ndone", "")
+        buf = io.StringIO()
+        with tempfile.TemporaryDirectory() as tmp, redirect_stdout(buf):
+            path = Path(tmp) / "nested" / "report.json"
+            rc = main(["--card", "ppu", "roofline", "--quick", "--device", "cuda", "--gpu", "1",
+                       "--timeout", "42", "--out", str(path), "--json"])
+            self.assertEqual(rc, EXIT_OK)
+            data = json.loads(buf.getvalue())
+            self.assertEqual(json.loads(path.read_text()), data)
+            self.assertEqual(data["artifacts"][0]["path"], str(path))
+        collect.assert_called_once_with(card_id="thead_zhenwu_810e")
+        self.assertEqual(run.call_args.args[0], [sys.executable, "-m", "cngpu_kit.commands._roofline_worker",
+                                                "--device", "cuda", "--gpu", "1", "--quick"])
+        self.assertEqual(run.call_args.kwargs["timeout"], 42)
+        self.assertEqual(data["schema_version"], SCHEMA_VERSION)
+        self.assertEqual(data["command"], "roofline")
+        self.assertEqual(data["backend"], "cuda")
+        self.assertEqual(data["status"], "warn")
+        self.assertEqual(data["facts"]["environment"], {"hostname": "test"})
+        self.assertEqual(data["facts"]["analysis"]["hbm_bw_gbs"], 1000)
+        self.assertEqual(data["facts"]["compute"], self.raw["compute"])
+        self.assertEqual({a["code"] for a in data["anomalies"]},
+                         {"INT8_SCALAR_FALLBACK", "EAGER_LAUNCH_CLIFF", "PINNED_PCIE_ADVANTAGE"})
+        self.assertTrue(data["next_actions"])
+
+    @mock.patch("cngpu_kit.commands.roofline.collect_environment", return_value={})
+    @mock.patch("cngpu_kit.commands.roofline.subprocess.run")
+    def test_cli_worker_failure(self, run, collect):
+        for error in ("No module named 'torch'", "No available accelerator"):
+            with self.subTest(error=error), redirect_stdout(io.StringIO()) as buf:
+                run.return_value = subprocess.CompletedProcess([], 2, json.dumps({"status": "fail", "error": error}), "")
+                rc = main(["--card", "s5000", "--json", "roofline"])
+                self.assertEqual(rc, EXIT_ENV_FAIL)
+                data = json.loads(buf.getvalue())
+                self.assertEqual(data["status"], "fail")
+                self.assertEqual(data["exit_code"], EXIT_ENV_FAIL)
+                self.assertIn(error, data["summary"])
+                self.assertNotIn("analysis", data["facts"])
+        run.side_effect = subprocess.TimeoutExpired("worker", 180)
+        resp = run_roofline(_FakeBackend())
+        self.assertEqual(resp.exit_code, EXIT_TIMEOUT)
+        self.assertIn("timed out", format_roofline_human(resp))
+
+    def test_detection_and_ppu_memory(self):
+        torch = SimpleNamespace(__version__="test", cuda=mock.Mock(), mlu=mock.Mock(),
+                                npu=mock.Mock(), musa=mock.Mock())
+        torch.musa.is_available.return_value = False
+        torch.npu.is_available.return_value = False
+        with mock.patch.object(worker.importlib, "import_module") as imports:
+            self.assertEqual(worker.Accelerator.detect(torch, "auto").kind, "mlu")
+            self.assertEqual(imports.call_args_list,
+                             [mock.call("torch_musa"), mock.call("torch_npu"), mock.call("torch_mlu")])
+            imports.reset_mock()
+            dev = worker.Accelerator.detect(torch, "cuda")
+            imports.assert_not_called()
+        torch.cuda.mem_get_info.return_value = (100 * 1024**3, 96 * 1024**3)
+        torch.cuda.get_device_properties.return_value = SimpleNamespace(name="PPU", major=8, minor=0)
+        props = dev.get_device_properties(0)
+        self.assertIsNone(props["free_gib"])
+        self.assertEqual(props["vram_gib"], 96)
+        self.assertEqual(props["arch"], "8.0")
+
+    def test_memory_sizes_and_timer_fallback(self):
+        torch = mock.Mock()
+        dev = worker.Accelerator(torch, "cuda")
+        dev.target = "cuda:0"
+        torch.cuda.Event.return_value.elapsed_time.return_value = 15
+        rows = worker.memory_sweep(dev, {"vram_gib": 1}, quick=True)
+        self.assertEqual([r["tensor_mb"] for r in rows], [4, 16, 32, 64])
+        self.assertEqual(rows[0]["timer"], "event")
+        self.assertAlmostEqual(rows[0]["bw_gbs"], 8 * 1024**2 / 1e6)
+        torch.cuda.Event.return_value.elapsed_time.return_value = 0
+        with mock.patch.object(worker.time, "perf_counter", side_effect=[0, 0.02]):
+            self.assertEqual(dev.measure(lambda: None, 0, 2), {"ms": 10, "timer": "wall", "iters": 2})
+
+    def test_graph_replay_and_missing_graph_api(self):
+        api = mock.MagicMock(spec=["CUDAGraph", "Stream", "stream", "current_stream", "graph", "synchronize"])
+        torch = mock.Mock(cuda=api)
+        dev = worker.Accelerator(torch, "cuda")
+        dev.target = "cuda:0"
+        x = torch.zeros.return_value
+        x.item.side_effect = [413, 2413]
+        with mock.patch.object(worker.time, "perf_counter", side_effect=[0, 0.004, 1, 1.004]):
+            launch = worker.launch_overhead(dev, quick=True)
+        self.assertEqual(api.CUDAGraph.return_value.replay.call_count, 20)
+        self.assertEqual(x.add_.call_count, 10 + 400 + 3 + 100)
+        self.assertAlmostEqual(launch["graph_us_per_op"], 2)
+        self.assertAlmostEqual(launch["launch_cliff_ratio"], 5)
+        dev.api = SimpleNamespace()
+        result = dev.try_graph_capture(x, 100)
+        self.assertEqual(result["graph_status"], "unsupported")
+        self.assertIn("No graph", result["graph_reason"])
+        self.assertNotIn("graph_us_per_op", result)
+
+    def test_pcie_transfers_and_pin_failure(self):
+        torch = mock.Mock()
+        pinned, gpu1, pageable, gpu2 = (mock.Mock() for _ in range(4))
+        torch.ones.side_effect = [pinned, gpu1, pageable, gpu2]
+        dev = worker.Accelerator(torch, "cuda")
+        dev.target = "cuda:0"
+        with mock.patch.object(worker.time, "perf_counter", side_effect=[0, 0.05] * 4):
+            result = worker.pcie_bandwidth(dev, quick=True)
+        for mode, host, gpu in (("pinned", pinned, gpu1), ("pageable", pageable, gpu2)):
+            gpu.copy_.assert_called_with(host, non_blocking=mode == "pinned")
+            host.copy_.assert_called_with(gpu, non_blocking=mode == "pinned")
+            for direction in ("h2d", "d2h"):
+                self.assertAlmostEqual(result[f"{mode}_{direction}_gbs"], 64 * 1024**2 / 1e7)
+        torch.ones.side_effect = [RuntimeError("no pinning"), pageable, gpu2]
+        result = worker.pcie_bandwidth(dev, quick=True)
+        self.assertEqual(result["pinned"]["status"], "unsupported")
+        self.assertNotIn("pinned_h2d_gbs", result)
+        self.assertGreater(result["pageable_h2d_gbs"], 0)
+
+    def test_fp8_operand_layouts(self):
+        torch = mock.Mock()
+        dev = worker.Accelerator(torch, "musa")
+        dev.target = "musa:0"
+        deep = mock.Mock()
+        with mock.patch.dict(sys.modules, {"deep_gemm": deep}):
+            worker._fp8_op(dev, "deep_gemm.fp8_gemm_nt", 512, 4096, 4096)()
+        self.assertEqual([c.args[0] for c in torch.ones.call_args_list], [(512, 32), (32, 32)])
+        sa = deep.get_mn_major_tma_aligned_tensor.return_value
+        self.assertIs(deep.fp8_gemm_nt.call_args.args[0][1], sa)
+        worker._fp8_op(dev, "torch._scaled_mm", 512, 4096, 4096)()
+        self.assertIs(torch._scaled_mm.call_args.args[1], torch.randn.return_value.to.return_value.t.return_value)
+
+    def test_fp8_selects_fastest_supported_op(self):
+        def measure(dev, dtype, op, shape, quick):
+            if dtype != "fp8":
+                raise NotImplementedError(dtype)
+            if op == "torch._scaled_mm" and shape[0] == 512:
+                raise RuntimeError("unsupported shape")
+            return {"status": "ok", "tflops": 160 if op == "torch._scaled_mm" else 140}
+
+        with mock.patch.object(worker, "_gemm", side_effect=measure):
+            report = worker.compute_sweep(mock.Mock(), quick=True)
+        self.assertEqual(report["fp8"]["backend_op"], "torch._scaled_mm")
+        self.assertEqual(report["fp8"]["peak_tflops"], 160)
+        self.assertEqual(report["fp8"]["results"][0]["backend_op"], "deep_gemm.fp8_gemm_nt")
+        self.assertEqual(report["int8"]["status"], "unsupported")
+        self.assertIn("NotImplementedError", report["int8"]["reason"])
 
 
 class TestRunAndLeases(unittest.TestCase):

@@ -16,6 +16,9 @@ By default `cngpu` auto-detects the card (`--card auto`). Override explicitly wh
 | **2. Find reusable kernels / wheels (don't reinvent)** | `cngpu cap search "<task>" --json` → `cngpu cap show <id> --json` → `cngpu cap check <id> --with-guard --json` |
 | **3. Hit an error / hang / NaN** | `cngpu kb match "<error>" --json` → `cngpu fix show/apply/verify <ID> --json` |
 | **4. Gate performance & run GPU jobs safely** | `cngpu guard run --json` · `cngpu run --gpus 1` · `cngpu profile` · `cngpu inspect-elf --strict` · `cngpu bench-ab` |
+| **5. Measure an idle GPU or NPU** | `cngpu roofline --quick --gpu 0 --out roofline.json --json` |
+
+For a full sweep, omit `--quick`. Auto-detection tries `musa`, `npu`, `mlu`, then `cuda`. Override with `--device`. Check `facts.compute` and `facts.launch_overhead` for unsupported operations before using `facts.analysis.hardware_invariants_draft`. Null metrics are unmeasured. Exit 2 means PyTorch or the requested device is unavailable.
 
 ## Hard Contracts
 

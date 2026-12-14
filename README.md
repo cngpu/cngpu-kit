@@ -30,7 +30,7 @@ It answers the three core questions an AI coding agent faces on a domestic GPU s
 cngpu_kit/
 ├── cli.py, schema.py, manifests.py     # Common core: --json envelope, exit codes, cngpu.yaml discovery
 ├── data_store.py                       # Resolves $CNGPU_DATA_DIR -> ~/.cache/cngpu-kit/data -> data_snapshot/
-├── commands/                           # cap, kb, selftest, fix, guard, data, doctor, run, profile, inspect-elf, bench-ab, verify-media, opt, catalog
+├── commands/                           # cap, kb, selftest, fix, guard, roofline, data, doctor, run, profile, inspect-elf, bench-ab, verify-media, opt, catalog
 ├── backends/                           # Auto-detected or --card selected hardware backends
 │   ├── base.py                         # Pluggable HardwareBackend interface
 │   ├── musa_s5000.py                   # Moore Threads MTT S5000 (mp_31) — delegates to s5000_opt
@@ -65,7 +65,14 @@ cngpu data status --json
 cngpu data update --json
 cngpu --card s5000 selftest --json
 cngpu --card ppu selftest --json
+
+# 3. Measure an idle accelerator in the current PyTorch environment:
+cngpu roofline --quick --gpu 0 --out roofline.json --json
 ```
+
+`roofline` runs PyTorch in a separate process. Auto-detection tries MUSA, Ascend NPU, Cambricon MLU, then CUDA (including Zhenwu PPU, Hygon DCU, MetaX, Iluvatar and NVIDIA). Use `--device` to select the PyTorch backend independently of the card pack. Omit `--quick` for the full sweep.
+
+The snapshot contains the full response. Inspect `facts.device`, `facts.environment` and `facts.analysis.hardware_invariants_draft` alongside the raw samples. HBM uses the median bandwidth at tensor sizes of at least 256 MiB, falling back to the largest tested size. The inferred L2 cliff uses combined read and write bytes. Unsupported operations include a reason and leave their derived metrics null. Missing PyTorch or an unavailable device returns exit code 2.
 
 ---
 
@@ -144,6 +151,7 @@ cngpu run --gpus 1 --timeout 120 --json -- cngpu cap check s5000-moe-fusion --wi
 | Command | Purpose |
 |---|---|
 | **`cngpu cap {search,show,check} [--with-guard] --json`** | Find reusable per-card kernels/wheels by task, check live local availability, and optionally gate against calibrated performance baselines. |
+| **`cngpu roofline [--quick] [--device auto] [--gpu 0] [--timeout 180] [--out FILE] --json`** | Measure HBM/L2 bandwidth, GEMM throughput, eager and graph launch latency, and pinned and pageable host transfers. |
 | **`cngpu guard {list,run} [--id ...] [--cap ...] [--degraded] --json`** | Run calibrated 4-state (`pass`/`fail`/`skipped`/`inconclusive`) performance & accuracy regression guards backed by `results/*.json`. |
 | **`cngpu data {status,update} [--ref REF] --json`** | Show active `cngpu/cngpu-data` snapshot version/commit or pull the latest data into `~/.cache/cngpu-kit/data`. |
 | **`cngpu selftest [--suite ...] [--experimental] [--out f] [--diff base.json] --json`** | Run executable errata probes, emit a 4-state SDK version matrix, and diff across driver/MUSA upgrades. |
