@@ -1,0 +1,166 @@
+{
+  "schema_version": "cngpu-kb/v2",
+  "hardware": "Huawei Ascend 910A (CANN 9.1.0 / Atlas A1, 32 GB HBM, FP16 / no native BF16)",
+  "entries": [
+    {
+      "id": "ASCEND910A-SMI-001",
+      "arch": "Atlas A1 (910A)",
+      "sdk": "CANN 9.1.0",
+      "title": "npu-smi reports Ascend 910A as 'Ascend910B' driver family string",
+      "tags": ["npu-smi", "detection", "hardware-id", "ascend", "910a"],
+      "symptom_patterns": ["Ascend910B.*32\\s*GB", "npu-smi.*Ascend910B", "910A.*910B"],
+      "root_cause": "On Ascend 910A hosts (32 GB HBM per NPU), npu-smi displays 'Ascend910B' as the driver family string rather than the physical 910A model, misleading naive hardware-detection scripts into enabling 910B-only features such as BF16.",
+      "fix": "Disambiguate Ascend 910A vs 910B using HBM capacity (~32 GB for 910A vs 64 GB for 910B) and torch.npu.is_bf16_supported() == False rather than trusting the npu-smi string alone.",
+      "evidence": "Documented in sentcat7/qwen-image-ascend README.md hardware table (8x Ascend 910A, 32 GB HBM, npu-smi prints Ascend910B).",
+      "source_repo": "sentcat7/qwen-image-ascend",
+      "verified_by": "upstream-reported",
+      "probe": {
+        "kind": "none",
+        "suite": "static",
+        "impl": null,
+        "timeout_s": 0,
+        "positive_signal": "npu-smi reports Ascend910B on a 32 GB HBM device with is_bf16_supported() == False",
+        "calibrated_positive": null
+      },
+      "apply": {
+        "env": {},
+        "build_flags": [],
+        "patches": []
+      }
+    },
+    {
+      "id": "ASCEND910A-DTYPE-001",
+      "arch": "Atlas A1 (910A)",
+      "sdk": "CANN 9.1.0 / torch_npu 2.7.1.post8",
+      "title": "Ascend 910A lacks native BF16 support (is_bf16_supported() is False)",
+      "tags": ["bf16", "fp16", "dtype", "dit", "diffusion", "ascend"],
+      "symptom_patterns": ["is_bf16_supported", "bfloat16.*not supported", "BF16.*910A"],
+      "root_cause": "Ascend 910A (Atlas A1) does not support native bfloat16 execution; torch.npu.is_bf16_supported() returns False and bf16 pipelines either fail or silently degrade.",
+      "fix": "Run NPU DiT/transformer workloads in torch.float16 (fp16) on Ascend 910A and keep precision-sensitive stages such as VAE decode on CPU fp32 when required.",
+      "evidence": "Documented in sentcat7/qwen-image-ascend README.md and sentcat7/minimax-h3-ascend README.md (FP16 NPU DiT / TP8 FP16).",
+      "source_repo": "sentcat7/qwen-image-ascend",
+      "verified_by": "upstream-reported",
+      "probe": {
+        "kind": "none",
+        "suite": "runtime",
+        "impl": null,
+        "timeout_s": 0,
+        "positive_signal": "torch.npu.is_bf16_supported() returns False on Ascend 910A",
+        "calibrated_positive": null
+      },
+      "apply": {
+        "env": {},
+        "build_flags": [],
+        "patches": []
+      }
+    },
+    {
+      "id": "ASCEND910A-DTYPE-002",
+      "arch": "Atlas A1 (910A)",
+      "sdk": "CANN 9.1.0 / torch_npu 2.7.1.post8",
+      "title": "Missing complex64 dtype crashes Diffusers RoPE on step 1",
+      "tags": ["complex64", "rope", "diffusers", "dtype", "crash", "ascend"],
+      "symptom_patterns": ["complex64", "complex.*not supported", "rope.*complex", "view_as_complex"],
+      "root_cause": "Ascend 910A / torch_npu lacks complex64 dtype support; upstream Diffusers Qwen-Image 2.1 implements rotary position embeddings (RoPE) with complex64 and fails on the first denoising step.",
+      "fix": "Monkey-patch or replace complex64 RoPE with equivalent real-valued cos/sin rotation (see sentcat7/qwen-image-ascend worker/rope_patch.py).",
+      "evidence": "Documented in sentcat7/qwen-image-ascend README.md and worker/rope_patch.py.",
+      "source_repo": "sentcat7/qwen-image-ascend",
+      "verified_by": "upstream-reported",
+      "probe": {
+        "kind": "none",
+        "suite": "runtime",
+        "impl": null,
+        "timeout_s": 0,
+        "positive_signal": "Allocating or operating on complex64 tensors on NPU raises an unsupported dtype error",
+        "calibrated_positive": null
+      },
+      "apply": {
+        "env": {},
+        "build_flags": [],
+        "patches": [
+          "https://github.com/sentcat7/qwen-image-ascend/blob/main/worker/rope_patch.py"
+        ]
+      }
+    },
+    {
+      "id": "ASCEND910A-OP-001",
+      "arch": "Atlas A1 (910A)",
+      "sdk": "CANN 9.1.0",
+      "title": "aclnnUpsampleNearestExact2d missing binary (error 561000) breaks NPU VAE decode",
+      "tags": ["aclnn", "561000", "vae", "upsample", "cann", "ascend"],
+      "symptom_patterns": ["aclnnUpsampleNearestExact2d", "561000", "UpsampleNearestExact2d"],
+      "root_cause": "CANN 9.1.0 does not ship an operator binary for aclnnUpsampleNearestExact2d on Ascend 910A, failing NPU VAE decode with ACL error code 561000.",
+      "fix": "Keep VAE decode on CPU fp32 with full CPU thread utilization while running DiT (and optionally text/vision encoder on a dedicated NPU) in NPU fp16.",
+      "evidence": "Documented in sentcat7/qwen-image-ascend README.md (CANN 9.1.0 error code 561000).",
+      "source_repo": "sentcat7/qwen-image-ascend",
+      "verified_by": "upstream-reported",
+      "probe": {
+        "kind": "none",
+        "suite": "runtime",
+        "impl": null,
+        "timeout_s": 0,
+        "positive_signal": "Calling upsample_nearest_exact2d on NPU fails with CANN error 561000",
+        "calibrated_positive": null
+      },
+      "apply": {
+        "env": {},
+        "build_flags": [],
+        "patches": []
+      }
+    },
+    {
+      "id": "ASCEND910A-COMPILE-001",
+      "arch": "Atlas A1 (910A)",
+      "sdk": "CANN 9.1.0",
+      "title": "Unbucketed dynamic text shapes trigger 1-3 min NPU operator graph recompilation",
+      "tags": ["compile", "graph", "bucketing", "cache", "latency", "ascend"],
+      "symptom_patterns": ["ACL_OP_COMPILER_CACHE_DIR", "recompil", "first request.*220", "H3_TE_BUCKET"],
+      "root_cause": "Each unseen prompt/text token length triggers a fresh CANN operator graph compilation on Ascend 910A (producing severe tail latency such as ~220 s first call vs ~34 s cached), and non-persistent compiler caches force full recompilation after every service restart.",
+      "fix": "Bucket text/prompt token lengths to fixed sizes (e.g. 32/64/96/128 in qwen-image-ascend or 64-token multiples via H3_TE_BUCKET + H3_PREWARM_LENS in minimax-h3-ascend) and point ACL_OP_COMPILER_CACHE_DIR to a persistent directory.",
+      "evidence": "Documented in sentcat7/qwen-image-ascend README.md (220 s cold vs 34 s warm) and sentcat7/minimax-h3-ascend README.md.",
+      "source_repo": "sentcat7/minimax-h3-ascend",
+      "verified_by": "upstream-reported",
+      "probe": {
+        "kind": "none",
+        "suite": "static",
+        "impl": null,
+        "timeout_s": 0,
+        "positive_signal": "ACL_OP_COMPILER_CACHE_DIR is unset or points to volatile /tmp storage",
+        "calibrated_positive": null
+      },
+      "apply": {
+        "env": {
+          "ACL_OP_COMPILER_CACHE_DIR": "/var/cache/ascend-op-cache"
+        },
+        "build_flags": [],
+        "patches": []
+      }
+    },
+    {
+      "id": "ASCEND910A-HBM-001",
+      "arch": "Atlas A1 (910A)",
+      "sdk": "CANN 9.1.0",
+      "title": "HBM corruption leaves /health returning HTTP 200 while every request fails in ~11 s",
+      "tags": ["hbm", "corruption", "watchdog", "healthcheck", "sglang", "ascend"],
+      "symptom_patterns": ["index_copy_\\(\\): index .* is out of bounds", "index_copy_.*out of bounds", "npu-reset"],
+      "root_cause": "After HBM memory corruption on 8-card TP8 MiniMax-H3 workers, logs emit 'index_copy_(): index ... is out of bounds' and the process stays alive answering HTTP 200 on /health even though every subsequent generation fails within ~11 seconds.",
+      "fix": "Use a service wrapper and watchdog that monitors process liveness, /health, AND the 'index_copy_(): index ... is out of bounds' log signature, automatically triggering NPU cleanup/reset and worker restart (see launch/service-wrapper.sh and launch/npu-reset.sh).",
+      "evidence": "Documented in sentcat7/minimax-h3-ascend README.md and docs/BENCHMARKS.md.",
+      "source_repo": "sentcat7/minimax-h3-ascend",
+      "verified_by": "upstream-reported",
+      "probe": {
+        "kind": "none",
+        "suite": "runtime",
+        "impl": null,
+        "timeout_s": 0,
+        "positive_signal": "Worker logs contain 'index_copy_(): index ... is out of bounds' while /health returns 200",
+        "calibrated_positive": null
+      },
+      "apply": {
+        "env": {},
+        "build_flags": [],
+        "patches": []
+      }
+    }
+  ]
+}

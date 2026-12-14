@@ -202,13 +202,16 @@ def run_catalog(
         f_low = framework.lower()
         projects = [p for p in projects if any(f_low in fw.lower() for fw in p.get("frameworks", []))]
     n_manifests = len(cat.get("manifests_loaded", []))
+    n_verified = sum(1 for p in projects if p.get("status") == "verified")
+    n_wip = sum(1 for p in projects if p.get("status") == "wip")
+    status_note = f"{n_verified} verified, {n_wip} wip" if n_wip else f"{n_verified} verified"
     return AgentResponse(
         command="catalog",
         backend=backend.name,
         status="ok",
         exit_code=EXIT_OK,
         elapsed_ms=timer.elapsed_ms,
-        summary=f"{len(projects)} verified {card_id} ecosystem repo(s) matched ({n_manifests} live cngpu.yaml manifest(s) loaded).",
+        summary=f"{len(projects)} {card_id} ecosystem repo(s) matched ({status_note}; {n_manifests} live cngpu.yaml manifest(s) loaded).",
         facts={
             "card": cat.get("card"),
             "portal": cat.get("portal"),

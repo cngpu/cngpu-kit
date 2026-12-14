@@ -4,7 +4,44 @@
   "vendorEn": "Huawei Ascend",
   "model": "Ascend 910A",
   "arch": "CANN · Atlas A1",
-  "projects": [],
+  "projects": [
+    {
+      "name": "qwen-image-ascend",
+      "repo": "https://github.com/sentcat7/qwen-image-ascend",
+      "maintainers": ["sentcat7"],
+      "status": "wip",
+      "summary": "Qwen-Image 2.1 的昇腾 910A 社区适配，提供文生图、参考图编辑及可选双卡编码器部署，包含依赖校验和实测记录。",
+      "scope": ["图片生成", "参考图编辑", "模型适配"],
+      "frameworks": ["PyTorch", "torch_npu", "Diffusers"],
+      "highlights": [
+        "DiT 使用 NPU fp16，文本/视觉编码器可使用独立 NPU，VAE 使用 CPU fp32",
+        "已记录真实硬件运行结果；尚未完成干净环境重装验收，不声明全部配置开箱即用"
+      ],
+      "links": [
+        {"label": "部署环境与依赖", "url": "https://github.com/sentcat7/qwen-image-ascend/blob/main/docs/ENVIRONMENT.md"},
+        {"label": "现网同步及实测边界", "url": "https://github.com/sentcat7/qwen-image-ascend/blob/main/docs/LIVE_SYNC.md"},
+        {"label": "历史性能测试", "url": "https://github.com/sentcat7/qwen-image-ascend/blob/main/docs/BENCHMARKS.md"}
+      ]
+    },
+    {
+      "name": "minimax-h3-ascend",
+      "repo": "https://github.com/sentcat7/minimax-h3-ascend",
+      "maintainers": ["sentcat7"],
+      "status": "wip",
+      "summary": "MiniMax-H3 的昇腾 910A 视频生成适配，提供 TP8 适配代码、自定义算子构建、启动脚本与实测记录；依赖来源仍待补全。",
+      "scope": ["视频生成", "模型适配", "自定义算子"],
+      "frameworks": ["SGLang", "PyTorch", "torch_npu"],
+      "highlights": [
+        "面向 8 卡 TP8 fp16 推理，记录文生视频及首尾帧生成部署方法",
+        "当前适配文档限定请求时长 4–10 秒；所需 SGLang fork 的公共来源及精确提交尚未追溯完成"
+      ],
+      "links": [
+        {"label": "依赖来源及复现缺口", "url": "https://github.com/sentcat7/minimax-h3-ascend/blob/main/docs/DEPENDENCY_PROVENANCE.md"},
+        {"label": "部署与接口", "url": "https://github.com/sentcat7/minimax-h3-ascend/blob/main/docs/API.md"},
+        {"label": "真实硬件测试记录", "url": "https://github.com/sentcat7/minimax-h3-ascend/blob/main/docs/BENCHMARKS.md"}
+      ]
+    }
+  ],
   "upstream": [
     {
       "name": "torch_npu",

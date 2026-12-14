@@ -1042,6 +1042,7 @@ class TestMultiCardPacks(unittest.TestCase):
             ("ppu", "thead-zhenwu-810e", "int8", "ppu-int8-dit", "BAREX_ERR_MR", "PPU-RDMA-001"),
             ("s4000", "mtt-s4000", "block-size", "s4000-opt-runtime", "block-size 16", "S4000-VLLM-001"),
             ("dcu", "dcu-z100", "w8a16", "dcu-z100-w8a16-gemv", "VLLM_DCU_W8A16_SILU_MUL", "DCU-VLLM-002"),
+            ("910a", "ascend-910a", "qwen", "ascend-910a-qwen-image", "aclnnUpsampleNearestExact2d", "ASCEND910A-OP-001"),
         ):
             buf_cap = io.StringIO()
             with redirect_stdout(buf_cap):
@@ -1163,7 +1164,7 @@ class TestCapabilitySchemaAndGuard(unittest.TestCase):
         from cngpu_kit.commands.kb import load_capabilities
 
         required_nonempty = ("id", "card", "title", "name", "kind", "type", "summary", "source_repo", "verified_by")
-        for card_id in ("mtt_s5000", "thead_zhenwu_810e", "mtt_s4000", "dcu_z100"):
+        for card_id in ("mtt_s5000", "thead_zhenwu_810e", "mtt_s4000", "dcu_z100", "ascend_910a"):
             caps = load_capabilities(card_id=card_id)
             self.assertGreater(len(caps), 0, f"Empty capabilities for {card_id}")
             for c in caps:
@@ -1246,8 +1247,8 @@ class TestCapabilitySchemaAndGuard(unittest.TestCase):
         d = json.loads(buf.getvalue())
         self.assertEqual(d["facts"]["source_repo"], "cngpu/cngpu-data")
         self.assertEqual(d["facts"]["counts"]["cards"], 26)
-        self.assertEqual(d["facts"]["counts"]["errata"], 48)
-        self.assertEqual(d["facts"]["counts"]["capabilities"], 36)
+        self.assertEqual(d["facts"]["counts"]["errata"], 54)
+        self.assertEqual(d["facts"]["counts"]["capabilities"], 39)
         self.assertNotEqual(d["facts"]["commit"], "unknown")
 
         with tempfile.TemporaryDirectory() as td:
@@ -1265,6 +1266,49 @@ class TestCapabilitySchemaAndGuard(unittest.TestCase):
                 d2 = json.loads(buf2.getvalue())
                 self.assertEqual(d2["facts"]["active_source"], "user-cache")
                 self.assertEqual(d2["facts"]["ref"], "test-ref")
+
+    def test_ascend_910a_npu_smi_parser_and_doctor(self) -> None:
+        import os
+        from unittest import mock
+        from cngpu_kit.backends.ascend_910a import Ascend910ABackend, _parse_npu_smi_info
+
+        sample_npu_smi = "\n".join([
+            "+------------------------------------------------------------------------------------------------+",
+            "| npu-smi 24.1.rc2                 Version: 24.1.rc2                                             |",
+            "+---------------------------+---------------+----------------------------------------------------+",
+            "| NPU   Name                | Health        | Power(W)    Temp(C)           Hugepages-Usage(page)|",
+            "| Chip                      | Bus-Id        | AICore(%)   Memory-Usage(MB)  HBM-Usage(MB)        |",
+            "+===========================+===============+====================================================+",
+            "| 0     Ascend910B          | OK            | 65.4        39                0    / 0             |",
+            "| 0                         | 0000:C1:00.0  | 0           1250 / 15052      12   / 32768         |",
+            "+===========================+===============+====================================================+",
+            "| 1     Ascend910B          | OK            | 66.1        40                12   / 15052         |",
+            "| 0                         | 0000:81:00.0  | 15          1280 / 15052      18400 / 32768        |",
+            "+===========================+===============+====================================================+",
+        ])
+        meta, gpus = _parse_npu_smi_info(sample_npu_smi)
+        self.assertEqual(meta["npu_smi_version"], "24.1.rc2")
+        self.assertEqual(len(gpus), 2)
+        self.assertEqual(gpus[0].name, "Ascend910B")
+        self.assertEqual(gpus[0].memory_total_mib, 32768)
+        self.assertEqual(gpus[0].memory_used_mib, 12)
+        self.assertTrue(gpus[0].is_idle)
+        self.assertEqual(gpus[1].memory_used_mib, 18400)
+        self.assertFalse(gpus[1].is_idle)
+
+        backend = Ascend910ABackend()
+        with mock.patch("cngpu_kit.backends.ascend_910a.shutil.which", return_value="/usr/local/bin/npu-smi"), \
+             mock.patch("cngpu_kit.backends.ascend_910a._run_cmd", return_value=(0, sample_npu_smi, "")), \
+             mock.patch.dict(os.environ, {"ACL_OP_COMPILER_CACHE_DIR": ""}, clear=False):
+            facts, anoms, acts = backend.collect_doctor_facts(quick=True)
+        self.assertEqual(facts["card"], "ascend-910a")
+        self.assertEqual(facts["gpus"]["count"], 2)
+        self.assertEqual(facts["gpus"]["idle_indices"], [0])
+        self.assertEqual(facts["gpus"]["busy_indices"], [1])
+        codes = {a["code"] for a in anoms}
+        self.assertIn("ASCEND_910A_SMI_FAMILY_STRING", codes)
+        self.assertIn("ASCEND_EPHEMERAL_OP_CACHE", codes)
+        self.assertTrue(any("ACL_OP_COMPILER_CACHE_DIR" in a for a in acts))
 
 
 if __name__ == "__main__":

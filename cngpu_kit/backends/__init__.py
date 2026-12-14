@@ -1,6 +1,7 @@
 """Backend registry and multi-card auto-detection."""
 from __future__ import annotations
 
+from .ascend_910a import Ascend910ABackend
 from .base import GPUInfo, HardwareBackend
 from .hygon_dcu import HygonDcuBackend
 from .musa_s4000 import MusaS4000Backend
@@ -35,16 +36,22 @@ _BACKENDS: dict[str, type[HardwareBackend]] = {
     "z100": HygonDcuBackend,
     "dcu": HygonDcuBackend,
     "hygon": HygonDcuBackend,
+    # Huawei Ascend 910A (CANN / Atlas A1)
+    "ascend_910a": Ascend910ABackend,
+    "ascend-910a": Ascend910ABackend,
+    "910a": Ascend910ABackend,
+    "ascend": Ascend910ABackend,
+    "npu": Ascend910ABackend,
 }
 
-CANONICAL_CARDS = ("mtt-s5000", "mtt-s4000", "thead-zhenwu-810e", "dcu-z100")
+CANONICAL_CARDS = ("mtt-s5000", "mtt-s4000", "thead-zhenwu-810e", "dcu-z100", "ascend-910a")
 
 
 def get_backend(name: str = "auto") -> HardwareBackend:
     key = (name or "auto").strip().lower()
     if key == "auto":
         # Check specific hardware first so S4000 isn't shadowed by generic MUSA detection
-        for cls in (MusaS4000Backend, MusaS5000Backend, Ppu810eBackend, HygonDcuBackend):
+        for cls in (MusaS4000Backend, MusaS5000Backend, Ppu810eBackend, HygonDcuBackend, Ascend910ABackend):
             inst = cls()
             if inst.is_present():
                 return inst
@@ -57,6 +64,7 @@ def get_backend(name: str = "auto") -> HardwareBackend:
 
 
 __all__ = [
+    "Ascend910ABackend",
     "CANONICAL_CARDS",
     "GPUInfo",
     "HardwareBackend",

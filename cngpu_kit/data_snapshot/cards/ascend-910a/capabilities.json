@@ -1,0 +1,87 @@
+{
+  "schema_version": "cngpu-capabilities/v1",
+  "card": "ascend-910a",
+  "hardware": "Huawei Ascend 910A (CANN 9.1.0 / Atlas A1, 32 GB HBM, FP16 / no native BF16)",
+  "capabilities": [
+    {
+      "id": "ascend-910a-qwen-image",
+      "card": "ascend-910a",
+      "title": "Qwen-Image 2.1 Community Adaptation on Ascend 910A (qwen-image-ascend)",
+      "name": "Qwen-Image 2.1 Community Adaptation on Ascend 910A (qwen-image-ascend)",
+      "kind": "stack",
+      "type": "image-gen-stack",
+      "tasks": [
+        "image-gen",
+        "image-edit",
+        "diffusion",
+        "dit",
+        "diffusers",
+        "qwen-image",
+        "ascend",
+        "npu"
+      ],
+      "summary": "Community WIP adaptation of Qwen-Image 2.1 text-to-image and reference-image editing on Ascend 910A (32 GB HBM, CANN 9.1.0, PyTorch 2.7.1 + torch_npu 2.7.1.post8, diffusers 0.43.0): NPU FP16 DiT, optional second-NPU FP16 text/vision encoder (QWEN_GPU_TE), CPU FP32 VAE decode, real cos/sin RoPE patch, and 32/64/96/128 text-length bucketing.",
+      "source_repo": "sentcat7/qwen-image-ascend",
+      "repo_path": "worker/qwen_diffusers_worker.py",
+      "python_module": "diffusers",
+      "install": "git clone https://github.com/sentcat7/qwen-image-ascend && cd qwen-image-ascend && python3 -m pip install -r requirements.txt && python3 tools/verify_dependencies.py",
+      "snippet": "source /usr/local/Ascend/cann-9.1.0/set_env.sh && QWEN_GPU=0 QWEN_PORT_BASE=18700 QWEN_MODEL=./Qwen-Image-2.1 ./worker/serve-qwen-diffworker.sh",
+      "verify_cmd": "python3 tools/verify_dependencies.py",
+      "reference_metrics": "WIP upstream-reported on Ascend 910A (historical single-card 1024x1024 40-step: 179 s, 15.4 GB peak HBM; clean reinstall acceptance pending)",
+      "verified_by": "upstream-reported"
+    },
+    {
+      "id": "ascend-910a-minimax-h3",
+      "card": "ascend-910a",
+      "title": "MiniMax-H3 8-Card TP8 Video Generation on Ascend 910A (minimax-h3-ascend)",
+      "name": "MiniMax-H3 8-Card TP8 Video Generation on Ascend 910A (minimax-h3-ascend)",
+      "kind": "stack",
+      "type": "video-gen-stack",
+      "tasks": [
+        "video-gen",
+        "t2v",
+        "fl2v",
+        "sglang",
+        "tp8",
+        "diffusion",
+        "ascend",
+        "npu"
+      ],
+      "summary": "Community WIP 8-card TP8 FP16 adaptation of MiniMax-H3 text-to-video and first/last-frame video generation on Ascend 910A (short edge 768, 24 fps, 4-10 s) with SGLang adapter, 64-token bucketing (H3_TE_BUCKET), persistent ACL_OP_COMPILER_CACHE_DIR, and log-signature watchdog. Note: required SGLang fork provenance is still incomplete.",
+      "source_repo": "sentcat7/minimax-h3-ascend",
+      "repo_path": "launch/serve_tp8_cann910.sh",
+      "python_module": "sglang",
+      "install": "git clone https://github.com/sentcat7/minimax-h3-ascend && cat minimax-h3-ascend/docs/DEPENDENCY_PROVENANCE.md",
+      "snippet": "H3_HOME=/data/h3 ./launch/service-wrapper.sh  # check docs/DEPENDENCY_PROVENANCE.md for SGLang fork provenance",
+      "verify_cmd": "curl -sf http://127.0.0.1:51/health",
+      "reference_metrics": "WIP upstream-reported on 8x Ascend 910A TP8 (T2VA 4s/5-step: 153 s, 20.5 GB peak HBM; 4s/20-step: 262 s; FL2VA 5-step: 757-1148 s)",
+      "verified_by": "upstream-reported"
+    },
+    {
+      "id": "ascend-910a-tik-flash-attn-k1",
+      "card": "ascend-910a",
+      "title": "Legacy Ascend 910A TIK Online-Softmax FlashAttention K1 (h3_legacy910::attention_k1)",
+      "name": "Legacy Ascend 910A TIK Online-Softmax FlashAttention K1 (h3_legacy910::attention_k1)",
+      "kind": "kernel",
+      "type": "attention-kernel",
+      "tasks": [
+        "flash-attention",
+        "attention",
+        "tik",
+        "custom-op",
+        "video-gen",
+        "ascend",
+        "npu"
+      ],
+      "summary": "Non-causal dense FP16 TIK online-softmax attention custom operator for Ascend 910A (shape [T, 7, 128], D=128, T<=65536) registered on PrivateUse1/torch_npu via pinned Apache-2.0 acctransformer patches, eliminating full TxT score tensor allocation and host block-pair loops.",
+      "source_repo": "sentcat7/minimax-h3-ascend",
+      "repo_path": "legacy910/custom_ops/ascend910_k1",
+      "python_module": "",
+      "install": "git clone https://github.com/sentcat7/minimax-h3-ascend && cd minimax-h3-ascend && git submodule update --init third_party/acctransformer && legacy910/custom_ops/ascend910_k1/install_tik_opp.sh /data/h3/opp/h3-fa-tik && (cd legacy910/custom_ops/ascend910_k1 && python3 setup.py build_ext --inplace)",
+      "snippet": "export H3_ASCEND910_K1_LIBRARY=/path/to/h3_legacy910_k1.so  # registers h3_legacy910::attention_k1",
+      "verify_cmd": "",
+      "reference_metrics": "Upstream-reported on Ascend 910A (d801): cosine 0.9999994 at T=128; T=38912 steady median 79.78 ms vs ~1.11 s host-loop K1 path",
+      "verified_by": "upstream-reported"
+    }
+  ]
+}

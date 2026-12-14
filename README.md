@@ -2,7 +2,7 @@
 
 > **琥珀核（Amber Core · [cngpu.org](https://cngpu.org)）** 国产算力卡开源社区官方命令行工具。零第三方依赖，纯 Python（3.10+），内置离线数据快照，用于查询国产算力卡真机验证过的开源库、运行校准勘误体检与性能基线回归检查。
 
-**`cngpu-kit`** (PyPI package: `cngpu`, CLI: `cngpu`) is a zero-dependency pure-Python CLI + agent playbook ([`SKILL.md`](https://github.com/cngpu/cngpu-kit/blob/main/SKILL.md) / [`AGENTS.md`](https://github.com/cngpu/cngpu-kit/blob/main/AGENTS.md)) built as a **common control plane across Chinese domestic GPUs**, shipping **4 per-card packs** out of the box (`mtt-s5000`, `thead-zhenwu-810e`, `mtt-s4000`, `dcu-z100`).
+**`cngpu-kit`** (PyPI package: `cngpu`, CLI: `cngpu`) is a zero-dependency pure-Python CLI + agent playbook ([`SKILL.md`](https://github.com/cngpu/cngpu-kit/blob/main/SKILL.md) / [`AGENTS.md`](https://github.com/cngpu/cngpu-kit/blob/main/AGENTS.md)) built as a **common control plane across Chinese domestic GPUs**, shipping **5 per-card packs** out of the box (`mtt-s5000`, `thead-zhenwu-810e`, `mtt-s4000`, `dcu-z100`, `ascend-910a`).
 
 It answers the three core questions an AI coding agent faces on a domestic GPU server:
 1. **"What ready-made wheels/kernels already exist for my task on this card?"** → **`cngpu cap`** (live availability check, install command, minimal code snippet, and verify command across built-in packs + live `cngpu.yaml` manifests)
@@ -19,6 +19,7 @@ It answers the three core questions an AI coding agent faces on a domestic GPU s
 | **`thead-zhenwu-810e`** *(Alibaba T-Head Zhenwu 810E PPU, `ppu_10`)* | `ppu`, `810e`, `zw810e` | **10** (`zw810e-infra` 7 tracks + `vllm-sail` / `sglang-for-sail`) | **10** | **6** (`ppu_probes.py`: **4 live-calibrated on PPU_SDK 2.0.0**, 2 honest `inconclusive`, archived baseline) | `ppu_opt.doctor` |
 | **`mtt-s4000`** *(Moore Threads MTT S4000, `mp_22`)* | `s4000`, `musa_s4000` | **4** (`lx6800/s4000-infra`) | **10** | `none` (lightweight KB + executable `apply` env/flags) | `mthreads-gmi` |
 | **`dcu-z100`** *(Hygon DCU Z100/Z100L, `gfx906`)* | `z100`, `dcu`, `hygon` | **3** (`sibadaaa/z100-vllm`) | **7** | `none` (lightweight KB + DTK 26.04 & 6 production env guards) | `hy-smi` / `rocm-smi` |
+| **`ascend-910a`** *(Huawei Ascend 910A, `CANN 9.1 / Atlas A1`)* | `910a`, `ascend`, `npu` | **3** (`sentcat7/qwen-image-ascend`, `sentcat7/minimax-h3-ascend` incl. TIK FlashAttention K1; WIP) | **6** | `none` (upstream-reported KB + `ACL_OP_COMPILER_CACHE_DIR` / RoPE patch apply) | `npu-smi` |
 
 ---
 
@@ -36,7 +37,8 @@ cngpu_kit/
 │   ├── musa_s5000.py                   # Moore Threads MTT S5000 (mp_31) — delegates to s5000_opt
 │   ├── ppu_810e.py                     # Alibaba T-Head Zhenwu 810E (ppu_10) — delegates to ppu_opt
 │   ├── musa_s4000.py                   # Moore Threads MTT S4000 (mp_22)
-│   └── hygon_dcu.py                    # Hygon DCU Z100/Z100L (gfx906 / DTK 26.04)
+│   ├── hygon_dcu.py                    # Hygon DCU Z100/Z100L (gfx906 / DTK 26.04)
+│   └── ascend_910a.py                  # Huawei Ascend 910A (CANN / Atlas A1, npu-smi)
 ├── data_snapshot/                      # GENERATED offline snapshot synced from cngpu/cngpu-data (DO NOT EDIT HERE)
 └── probes/                             # Executable static & micro probes (`static`, `mcc`, `runtime`, `ppu_probes`)
 ```
@@ -59,6 +61,8 @@ cngpu cap search "batch camera" --json
 cngpu --card ppu cap search "int8" --json
 cngpu --card s4000 kb match "block-size 16" --json
 cngpu --card dcu kb list --json
+cngpu --card 910a cap search "qwen" --json
+cngpu --card 910a kb match "561000" --json
 
 # 2. Check/update synced cngpu-data snapshot & run executable errata selftest:
 cngpu data status --json

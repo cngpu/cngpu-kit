@@ -442,7 +442,7 @@
         "overlap",
         "multi-node"
       ],
-      "summary": "MUSA-CommX v2.1: intra-node MT2 fused TP/SP kernels (2.59x–2.88x), zero-MP hardware Copy Engine overlap (97.9%–100% hiding), >2 GiB multi-rail ZeRO-3 (261.4 GB/s @ 32 GPU), GDAKI GIN RDMA, and 12-Gate preflight.",
+      "summary": "MUSA-CommX v2.1: intra-node MTLink fused TP/SP kernels (2.59x–2.88x), zero-MP hardware Copy Engine overlap (97.9%–100% hiding), >2 GiB multi-rail ZeRO-3 (261.4 GB/s @ 32 GPU), GDAKI GIN RDMA, and 12-Gate preflight.",
       "source_repo": "Hsch22/commx_musa",
       "repo_path": ".",
       "python_module": "commx_musa",
@@ -469,7 +469,7 @@
         "inference",
         "deepseek"
       ],
-      "summary": "Lossless E8M0 row scale factorization into MP31 TCE [122, 133] window, FP4xFP8 MUBIN MoE (2.91x–29.51x decode), FP8 0x7F clamp, and role-aware MUSA_USERQ=auto PD disaggregation.",
+      "summary": "Lossless E8M0 row scale factorization into MP31 TCE [122, 133] window, FP4xFP8 TCE MoE (2.91x–29.51x decode), FP8 0x7F clamp, and role-aware MUSA_USERQ=auto PD disaggregation.",
       "source_repo": "Hsch22/deepinfer_musa",
       "repo_path": ".",
       "python_module": "deepinfer_musa",
