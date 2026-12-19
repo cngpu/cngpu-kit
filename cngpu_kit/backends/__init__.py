@@ -62,6 +62,10 @@ def get_backend(name: str = "auto") -> HardwareBackend:
             if inst.is_present():
                 return inst
         return MusaS5000Backend()
+    if key in ("dcu", "hygon", "hygon_dcu"):
+        k500 = HygonK500Backend()
+        if k500.is_present():
+            return k500
     cls = _BACKENDS.get(key)
     if cls is None:
         supported = ", ".join(CANONICAL_CARDS)

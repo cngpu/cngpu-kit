@@ -60,6 +60,7 @@ class HygonK500BackendTests(unittest.TestCase):
             backend = get_backend("dcu-k500sm-ai")
             self.assertIsInstance(backend, HygonK500Backend)
             self.assertTrue(backend.is_present())
+            self.assertIsInstance(get_backend("dcu"), HygonK500Backend)
             with mock.patch.object(MusaS4000Backend, "is_present", return_value=False), mock.patch.object(
                 MusaS5000Backend, "is_present", return_value=False
             ), mock.patch.object(Ppu810eBackend, "is_present", return_value=False):
