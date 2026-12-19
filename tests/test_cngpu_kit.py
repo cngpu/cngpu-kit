@@ -92,6 +92,22 @@ class HygonK500BackendTests(unittest.TestCase):
             self.assertEqual(backend.list_gpus(), [])
 
 
+class MissingCardCatalogTests(unittest.TestCase):
+    def test_missing_card_does_not_return_s5000_catalog(self) -> None:
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            cards = root / "cards"
+            cards.mkdir()
+            (cards / "mtt-s5000.json").write_text(json.dumps({
+                "id": "mtt-s5000", "projects": [{"name": "s5000-infra"}],
+            }), encoding="utf-8")
+            with mock.patch("cngpu_kit.data_store.get_data_root", return_value=(root, "test")):
+                catalog = load_catalog("dcu_k500sm_ai")
+                self.assertEqual(catalog["card"]["id"], "dcu-k500sm-ai")
+                self.assertEqual(catalog["projects"], [])
+                self.assertEqual(load_catalog("mtt_s5000")["projects"][0]["name"], "s5000-infra")
+
+
 class _FakeBackend(HardwareBackend):
     name = "fake_s5000"
     vendor = "Moore Threads"
