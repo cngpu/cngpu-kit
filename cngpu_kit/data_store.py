@@ -98,7 +98,7 @@ def load_card_record(card_id: str = "mtt-s5000") -> dict[str, Any]:
     cid = normalize_card_id(card_id)
     cand = root / "cards" / f"{cid}.json"
     if not cand.is_file():
-        cand = root / "cards" / "mtt-s5000.json"
+        return {"id": cid}
     return json.loads(cand.read_text(encoding="utf-8"))
 
 
