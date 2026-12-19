@@ -35,6 +35,62 @@ from cngpu_kit.commands.run import GPULease, run_command_leased
 from cngpu_kit.schema import EXIT_ABI_HAZARD, EXIT_ENV_FAIL, EXIT_OK, EXIT_TIMEOUT, SCHEMA_VERSION
 
 
+class HygonK500BackendTests(unittest.TestCase):
+    def test_k500_identity_and_memory_in_mib(self) -> None:
+        from cngpu_kit.backends import get_backend, MusaS4000Backend, MusaS5000Backend, Ppu810eBackend
+        from cngpu_kit.backends.hygon_dcu import HygonK500Backend
+
+        def card(series, used, utilization, total="65520"):
+            return {
+                "Card Series": series,
+                "vram Total Memory (MiB)": total,
+                "vram Total Used Memory (MiB)": used,
+                "HCU use (%)": utilization,
+            }
+
+        report = {
+            "card2": card("K500SM_AI", "37", "3.3"),
+            "card0": card("K500SM_AI", "2", "0.0"),
+            "card1": card("Z100", "2", "0.0", "32768"),
+            "card3": card("K500SM_AI", "unavailable", "0.0"),
+        }
+        with mock.patch("cngpu_kit.backends.hygon_dcu.shutil.which", return_value="hy-smi"), mock.patch(
+            "cngpu_kit.backends.hygon_dcu._run_cmd", return_value=(0, json.dumps(report), "")
+        ):
+            backend = get_backend("dcu-k500sm-ai")
+            self.assertIsInstance(backend, HygonK500Backend)
+            self.assertTrue(backend.is_present())
+            with mock.patch.object(MusaS4000Backend, "is_present", return_value=False), mock.patch.object(
+                MusaS5000Backend, "is_present", return_value=False
+            ), mock.patch.object(Ppu810eBackend, "is_present", return_value=False):
+                self.assertIsInstance(get_backend("auto"), HygonK500Backend)
+            facts, _, _ = backend.collect_doctor_facts()
+            self.assertEqual(facts["card"], "dcu-k500sm-ai")
+            self.assertEqual(facts["hardware_invariants"]["arch"], "gfx928")
+            self.assertEqual(facts["gpus"]["count"], 2)
+            self.assertEqual(facts["gpus"]["idle_indices"], [0])
+            self.assertEqual(facts["gpus"]["busy_indices"], [2])
+            self.assertEqual(facts["gpus"]["devices"][1]["memory_total_mib"], 65520)
+            self.assertEqual(facts["gpus"]["devices"][1]["utilization_pct"], 3)
+
+    def test_k500_detection_requires_exact_product_series(self) -> None:
+        from cngpu_kit.backends.hygon_dcu import HygonK500Backend
+
+        backend = HygonK500Backend()
+        for output in ("not json", "[]", '{"card0":{"Card Series":"K100"}}'):
+            with mock.patch("cngpu_kit.backends.hygon_dcu.shutil.which", return_value="hy-smi"), mock.patch(
+                "cngpu_kit.backends.hygon_dcu._run_cmd", return_value=(0, output, "")
+            ):
+                self.assertFalse(backend.is_present())
+
+        with mock.patch("cngpu_kit.backends.hygon_dcu.shutil.which", return_value="hy-smi"), mock.patch(
+            "cngpu_kit.backends.hygon_dcu._run_cmd",
+            return_value=(0, '{"card0":{"Card Series":"K500SM_AI"}}', ""),
+        ):
+            self.assertTrue(backend.is_present())
+            self.assertEqual(backend.list_gpus(), [])
+
+
 class _FakeBackend(HardwareBackend):
     name = "fake_s5000"
     vendor = "Moore Threads"
