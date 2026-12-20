@@ -25,7 +25,7 @@ It answers the three core questions an AI coding agent faces on a domestic GPU s
 
 ## Architecture: Common Core + Per-Card Packs
 
-K500SM_AI (gfx928) also supports live hardware discovery with `cngpu --card dcu-k500sm-ai doctor --require-gpu --json` or `--card auto`. The generic Hygon aliases also select K500SM_AI when detected. The backend identifies the exact product series with hy-smi and reports the device-specific VRAM. Use `cngpu data update` to refresh its catalog from cngpu-data.
+K500SM_AI (gfx928) also supports live hardware discovery with `cngpu --card dcu-k500sm-ai doctor --require-gpu --json` or `--card auto`. The generic Hygon aliases select the detected card series. When hy-smi cannot identify a supported series, auto-detection fails with instructions to verify the model and select an explicit card. Missing utilization is reported as null while valid VRAM and device identity are retained. Use `cngpu data update` to refresh its catalog from cngpu-data.
 
 > **Single Source of Truth**: All card metadata, errata, capabilities, performance guards, and live-silicon baselines are maintained in **[`cngpu/cngpu-data`](https://github.com/cngpu/cngpu-data)**. `cngpu-kit` bundles an offline snapshot (`cngpu_kit/data_snapshot/`) for air-gapped GPU servers — **do not edit `cngpu_kit/data_snapshot/` directly; submit all data PRs to `cngpu/cngpu-data`** and pull updates with `cngpu data update`.
 

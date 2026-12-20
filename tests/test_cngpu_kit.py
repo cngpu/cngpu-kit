@@ -32,7 +32,7 @@ from cngpu_kit.commands.inspect_elf import (
 from cngpu_kit.commands.kb import load_catalog, load_errata, match_errata
 from cngpu_kit.commands.profile import run_profile, summarize_trace_events
 from cngpu_kit.commands.run import GPULease, run_command_leased
-from cngpu_kit.schema import EXIT_ABI_HAZARD, EXIT_ENV_FAIL, EXIT_OK, EXIT_TIMEOUT, SCHEMA_VERSION
+from cngpu_kit.schema import EXIT_ABI_HAZARD, EXIT_ENV_FAIL, EXIT_ERROR, EXIT_OK, EXIT_TIMEOUT, SCHEMA_VERSION
 
 
 class HygonK500BackendTests(unittest.TestCase):
@@ -90,6 +90,63 @@ class HygonK500BackendTests(unittest.TestCase):
         ):
             self.assertTrue(backend.is_present())
             self.assertEqual(backend.list_gpus(), [])
+
+    def test_k500_optional_utilization_preserves_devices(self) -> None:
+        report = {}
+        values = [None, "N/A", "unknown", "-0.9", "100.9", True, "NaN", "inf", "0.0", "100.0", "3.3"]
+        for index, value in enumerate(values):
+            info = {
+                "Card Series": " K500SM_AI ",
+                "vram Total Memory (MiB)": "65520",
+                "vram Total Used Memory (MiB)": "2",
+            }
+            if value is not None:
+                info["HCU use (%)"] = value
+            report[f"card{index}"] = info
+
+        with mock.patch("cngpu_kit.backends.hygon_dcu.shutil.which", return_value="hy-smi"), mock.patch(
+            "cngpu_kit.backends.hygon_dcu._run_cmd", return_value=(0, json.dumps(report), "")
+        ):
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                rc = main(["--card", "dcu-k500sm-ai", "doctor", "--require-gpu", "--json"])
+            self.assertEqual(rc, EXIT_OK)
+            gpus = json.loads(buf.getvalue())["facts"]["gpus"]
+            self.assertEqual(gpus["count"], len(values))
+            self.assertEqual([d["utilization_pct"] for d in gpus["devices"]], [None] * 8 + [0, 100, 3])
+
+    def test_hygon_auto_requires_confirmed_series(self) -> None:
+        from cngpu_kit.backends import MusaS4000Backend, MusaS5000Backend, Ppu810eBackend
+
+        csv = (0, "device,total,used\ncard0,32768,2", "")
+        for result, recognized in (
+            ((1, "", "JSON failed"), False),
+            ((124, "", "timed out"), False),
+            ((0, "invalid json", ""), False),
+            ((0, '{"card0":{"Card Series":"K100-AI"}}', ""), False),
+            ((0, '{"card0":{"Card Series":"Z100L"}}', ""), True),
+        ):
+            with self.subTest(result=result):
+                def run_cmd(args, **kwargs):
+                    return result if "--json" in args else csv
+
+                with mock.patch("cngpu_kit.backends.hygon_dcu.shutil.which", return_value="hy-smi"), mock.patch(
+                    "cngpu_kit.backends.hygon_dcu._run_cmd", side_effect=run_cmd
+                ), mock.patch.object(MusaS4000Backend, "is_present", return_value=False), mock.patch.object(
+                    MusaS5000Backend, "is_present", return_value=False
+                ), mock.patch.object(Ppu810eBackend, "is_present", return_value=False):
+                    for card in ("auto", "dcu", "dcu-z100"):
+                        buf = io.StringIO()
+                        with redirect_stdout(buf):
+                            rc = main(["--card", card, "doctor", "--require-gpu", "--json"])
+                        response = json.loads(buf.getvalue())
+                        if card == "dcu-z100" or recognized:
+                            self.assertEqual(rc, EXIT_OK)
+                            self.assertEqual(response["facts"]["card"], "dcu-z100")
+                        else:
+                            self.assertEqual(rc, EXIT_ERROR)
+                            self.assertEqual(response["backend"], "unknown")
+                            self.assertIn("card series could not be identified", response["summary"])
 
 
 class MissingCardCatalogTests(unittest.TestCase):
@@ -1114,7 +1171,7 @@ class TestMultiCardPacks(unittest.TestCase):
         for card_flag, expected_card, cap_query, expected_cap_id, kb_query, expected_kb_id in (
             ("ppu", "thead-zhenwu-810e", "int8", "ppu-int8-dit", "BAREX_ERR_MR", "PPU-RDMA-001"),
             ("s4000", "mtt-s4000", "block-size", "s4000-opt-runtime", "block-size 16", "S4000-VLLM-001"),
-            ("dcu", "dcu-z100", "w8a16", "dcu-z100-w8a16-gemv", "VLLM_DCU_W8A16_SILU_MUL", "DCU-VLLM-002"),
+            ("dcu-z100", "dcu-z100", "w8a16", "dcu-z100-w8a16-gemv", "VLLM_DCU_W8A16_SILU_MUL", "DCU-VLLM-002"),
             ("910a", "ascend-910a", "qwen", "ascend-910a-qwen-image", "aclnnUpsampleNearestExact2d", "ASCEND910A-OP-001"),
         ):
             buf_cap = io.StringIO()

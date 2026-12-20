@@ -52,6 +52,45 @@ def _parse_int(tok: str) -> int | None:
     return int(m.group(0)) if m else None
 
 
+def _card_records(*, include_metrics: bool = False) -> list[tuple[int, dict[str, Any]]]:
+    smi = shutil.which("hy-smi")
+    if smi is None:
+        return []
+    args = [smi, "--showproductname"]
+    if include_metrics:
+        args.extend(["--showmeminfo", "vram", "--showuse"])
+    rc, out, _ = _run_cmd([*args, "--json"])
+    if rc != 0:
+        return []
+    try:
+        cards = json.loads(out)
+    except (ValueError, TypeError):
+        return []
+    if not isinstance(cards, dict):
+        return []
+    records = []
+    for key, info in cards.items():
+        match = re.fullmatch(r"card(\d+)", key)
+        if match is not None and isinstance(info, dict):
+            records.append((int(match.group(1)), info))
+    return records
+
+
+def _card_series(info: dict[str, Any]) -> str:
+    series = info.get("Card Series")
+    return series.strip() if isinstance(series, str) else ""
+
+
+def _utilization_pct(value: Any) -> int | None:
+    if isinstance(value, bool):
+        return None
+    try:
+        percent = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return int(percent) if 0 <= percent <= 100 else None
+
+
 class HygonDcuBackend(HardwareBackend):
     name = "hygon_dcu"
     card_id = "dcu_z100"
@@ -161,7 +200,7 @@ class HygonK500Backend(HygonDcuBackend):
     arch = "gfx928"
 
     def is_present(self) -> bool:
-        return bool(self._card_records())
+        return any(_card_series(info) == "K500SM_AI" for _, info in _card_records())
 
     def hardware_invariants(self) -> dict[str, Any]:
         return {
@@ -172,41 +211,34 @@ class HygonK500Backend(HygonDcuBackend):
             "verified_python": "3.11 (DAS torch 2.9)",
         }
 
-    def _card_records(self) -> list[tuple[int, dict[str, Any]]]:
-        smi = shutil.which("hy-smi")
-        if smi is None:
-            return []
-        rc, out, _ = _run_cmd([
-            smi, "--showproductname", "--showmeminfo", "vram", "--showuse", "--json",
-        ])
-        if rc != 0:
-            return []
-        try:
-            cards = json.loads(out)
-        except (ValueError, TypeError):
-            return []
-        if not isinstance(cards, dict):
-            return []
-        records = []
-        for key, info in cards.items():
-            match = re.fullmatch(r"card(\d+)", key)
-            if match is not None and isinstance(info, dict) and info.get("Card Series") == "K500SM_AI":
-                records.append((int(match.group(1)), info))
-        return records
-
     def list_gpus(self) -> list[GPUInfo]:
         gpus = []
-        for index, info in self._card_records():
+        for index, info in _card_records(include_metrics=True):
+            if _card_series(info) != "K500SM_AI":
+                continue
             try:
                 used = int(info["vram Total Used Memory (MiB)"])
                 total = int(info["vram Total Memory (MiB)"])
-                utilization = int(float(info["HCU use (%)"]))
             except (KeyError, ValueError, TypeError, OverflowError):
                 continue
-            if total <= 0 or used < 0 or used > total or not 0 <= utilization <= 100:
+            if total <= 0 or used < 0 or used > total:
                 continue
             gpus.append(GPUInfo(
                 index=index, name="Hygon DCU K500SM_AI",
-                memory_used_mib=used, memory_total_mib=total, utilization_pct=utilization,
+                memory_used_mib=used, memory_total_mib=total,
+                utilization_pct=_utilization_pct(info.get("HCU use (%)")),
             ))
         return sorted(gpus, key=lambda gpu: gpu.index)
+
+
+def detect_hygon_backend() -> HygonDcuBackend:
+    series = {_card_series(info) for _, info in _card_records()}
+    if "K500SM_AI" in series:
+        return HygonK500Backend()
+    if series and series <= {"Z100", "Z100L"}:
+        return HygonDcuBackend()
+    raise ValueError(
+        "Hygon runtime detected, but the card series could not be identified as "
+        "K500SM_AI or Z100/Z100L. Check hy-smi --showproductname --json "
+        "or select the confirmed --card explicitly."
+    )

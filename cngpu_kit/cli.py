@@ -286,7 +286,7 @@ def _dispatch(args: argparse.Namespace, *, as_json: bool, compact: bool) -> int:
     try:
         backend = get_backend(args.backend)
     except ValueError as exc:
-        resp = AgentResponse(command="init", status="fail", exit_code=EXIT_ERROR, summary=str(exc))
+        resp = AgentResponse(command="init", backend="unknown", status="fail", exit_code=EXIT_ERROR, summary=str(exc))
         return _emit(resp, as_json=as_json, compact=compact, human_fn=lambda r: r.summary)
 
     if args.command == "roofline":

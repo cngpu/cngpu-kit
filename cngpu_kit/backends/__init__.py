@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from .ascend_910a import Ascend910ABackend
 from .base import GPUInfo, HardwareBackend
-from .hygon_dcu import HygonDcuBackend, HygonK500Backend
+from .hygon_dcu import HygonDcuBackend, HygonK500Backend, detect_hygon_backend
 from .musa_s4000 import MusaS4000Backend
 from .musa_s5000 import MusaS5000Backend
 from .ppu_810e import Ppu810eBackend
@@ -57,15 +57,17 @@ def get_backend(name: str = "auto") -> HardwareBackend:
     key = (name or "auto").strip().lower()
     if key == "auto":
         # Check specific hardware first so S4000 isn't shadowed by generic MUSA detection
-        for cls in (MusaS4000Backend, MusaS5000Backend, Ppu810eBackend, HygonK500Backend, HygonDcuBackend, Ascend910ABackend):
+        for cls in (MusaS4000Backend, MusaS5000Backend, Ppu810eBackend):
             inst = cls()
             if inst.is_present():
                 return inst
+        if HygonDcuBackend().is_present():
+            return detect_hygon_backend()
+        if Ascend910ABackend().is_present():
+            return Ascend910ABackend()
         return MusaS5000Backend()
-    if key in ("dcu", "hygon", "hygon_dcu"):
-        k500 = HygonK500Backend()
-        if k500.is_present():
-            return k500
+    if key in ("dcu", "hygon", "hygon_dcu") and HygonDcuBackend().is_present():
+        return detect_hygon_backend()
     cls = _BACKENDS.get(key)
     if cls is None:
         supported = ", ".join(CANONICAL_CARDS)
