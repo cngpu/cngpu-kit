@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from .ascend_910a import Ascend910ABackend
 from .base import GPUInfo, HardwareBackend
-from .hygon_dcu import HygonDcuBackend
+from .hygon_dcu import HygonDcuBackend, HygonK500Backend, detect_hygon_backend
 from .musa_s4000 import MusaS4000Backend
 from .musa_s5000 import MusaS5000Backend
 from .ppu_810e import Ppu810eBackend
@@ -36,6 +36,12 @@ _BACKENDS: dict[str, type[HardwareBackend]] = {
     "z100": HygonDcuBackend,
     "dcu": HygonDcuBackend,
     "hygon": HygonDcuBackend,
+    # Hygon DCU K500SM_AI (gfx928)
+    "hygon_k500sm_ai": HygonK500Backend,
+    "dcu-k500sm-ai": HygonK500Backend,
+    "dcu_k500sm_ai": HygonK500Backend,
+    "k500sm_ai": HygonK500Backend,
+    "k500": HygonK500Backend,
     # Huawei Ascend 910A (CANN / Atlas A1)
     "ascend_910a": Ascend910ABackend,
     "ascend-910a": Ascend910ABackend,
@@ -44,18 +50,24 @@ _BACKENDS: dict[str, type[HardwareBackend]] = {
     "npu": Ascend910ABackend,
 }
 
-CANONICAL_CARDS = ("mtt-s5000", "mtt-s4000", "thead-zhenwu-810e", "dcu-z100", "ascend-910a")
+CANONICAL_CARDS = ("mtt-s5000", "mtt-s4000", "thead-zhenwu-810e", "dcu-z100", "dcu-k500sm-ai", "ascend-910a")
 
 
 def get_backend(name: str = "auto") -> HardwareBackend:
     key = (name or "auto").strip().lower()
     if key == "auto":
         # Check specific hardware first so S4000 isn't shadowed by generic MUSA detection
-        for cls in (MusaS4000Backend, MusaS5000Backend, Ppu810eBackend, HygonDcuBackend, Ascend910ABackend):
+        for cls in (MusaS4000Backend, MusaS5000Backend, Ppu810eBackend):
             inst = cls()
             if inst.is_present():
                 return inst
+        if HygonDcuBackend().is_present():
+            return detect_hygon_backend()
+        if Ascend910ABackend().is_present():
+            return Ascend910ABackend()
         return MusaS5000Backend()
+    if key in ("dcu", "hygon", "hygon_dcu") and HygonDcuBackend().is_present():
+        return detect_hygon_backend()
     cls = _BACKENDS.get(key)
     if cls is None:
         supported = ", ".join(CANONICAL_CARDS)
@@ -69,6 +81,7 @@ __all__ = [
     "GPUInfo",
     "HardwareBackend",
     "HygonDcuBackend",
+    "HygonK500Backend",
     "MusaS4000Backend",
     "MusaS5000Backend",
     "Ppu810eBackend",

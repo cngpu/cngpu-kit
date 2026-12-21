@@ -1,7 +1,8 @@
-"""Hygon DCU Z100 / Z100L (gfx906 / DTK 26.04 / ROCm-like) backend implementation."""
+"""Hygon DCU backends for Z100 / Z100L and K500SM_AI."""
 from __future__ import annotations
 
 from importlib.metadata import PackageNotFoundError, version as pkg_version
+import json
 import os
 from pathlib import Path
 import platform
@@ -49,6 +50,45 @@ def _pkg_ver(name: str) -> str | None:
 def _parse_int(tok: str) -> int | None:
     m = re.search(r"-?\d+", tok)
     return int(m.group(0)) if m else None
+
+
+def _card_records(*, include_metrics: bool = False) -> list[tuple[int, dict[str, Any]]]:
+    smi = shutil.which("hy-smi")
+    if smi is None:
+        return []
+    args = [smi, "--showproductname"]
+    if include_metrics:
+        args.extend(["--showmeminfo", "vram", "--showuse"])
+    rc, out, _ = _run_cmd([*args, "--json"])
+    if rc != 0:
+        return []
+    try:
+        cards = json.loads(out)
+    except (ValueError, TypeError):
+        return []
+    if not isinstance(cards, dict):
+        return []
+    records = []
+    for key, info in cards.items():
+        match = re.fullmatch(r"card(\d+)", key)
+        if match is not None and isinstance(info, dict):
+            records.append((int(match.group(1)), info))
+    return records
+
+
+def _card_series(info: dict[str, Any]) -> str:
+    series = info.get("Card Series")
+    return series.strip() if isinstance(series, str) else ""
+
+
+def _utilization_pct(value: Any) -> int | None:
+    if isinstance(value, bool):
+        return None
+    try:
+        percent = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return int(percent) if 0 <= percent <= 100 else None
 
 
 class HygonDcuBackend(HardwareBackend):
@@ -109,13 +149,13 @@ class HygonDcuBackend(HardwareBackend):
             anomalies.append({
                 "severity": "error" if require_gpu else "warn",
                 "code": "NO_HYGON_DCU_DETECTED",
-                "message": "hy-smi/rocm-smi returned no Hygon DCU devices.",
+                "message": f"No devices matching {self.card_id.replace('_', '-')} were detected.",
             })
 
         dtk_root = os.environ.get("DTK_ROOT")
         opt_dtk = Path("/opt/dtk")
         opt_dtk_target = str(opt_dtk.resolve()) if opt_dtk.exists() else None
-        if opt_dtk_target and "26.10" in opt_dtk_target and not dtk_root:
+        if self.card_id == "dcu_z100" and opt_dtk_target and "26.10" in opt_dtk_target and not dtk_root:
             anomalies.append({
                 "severity": "warn",
                 "code": "DTK_VERSION_MISMATCH_2610_VS_2604",
@@ -127,7 +167,7 @@ class HygonDcuBackend(HardwareBackend):
         pkgs = {p: _pkg_ver(p) for p in _DCU_TRACKED_PACKAGES}
         facts: dict[str, Any] = {
             "doctor_provider": "builtin",
-            "card": "dcu-z100",
+            "card": self.card_id.replace("_", "-"),
             "host": {
                 "platform": platform.platform(),
                 "python": platform.python_version(),
@@ -152,3 +192,53 @@ class HygonDcuBackend(HardwareBackend):
             },
         }
         return facts, anomalies, next_actions
+
+
+class HygonK500Backend(HygonDcuBackend):
+    name = "hygon_k500sm_ai"
+    card_id = "dcu_k500sm_ai"
+    arch = "gfx928"
+
+    def is_present(self) -> bool:
+        return any(_card_series(info) == "K500SM_AI" for _, info in _card_records())
+
+    def hardware_invariants(self) -> dict[str, Any]:
+        return {
+            "arch": "gfx928",
+            "compute_units": 120,
+            "vram_gib_per_gpu": 64,
+            "verified_dtk": "26.04",
+            "verified_python": "3.11 (DAS torch 2.9)",
+        }
+
+    def list_gpus(self) -> list[GPUInfo]:
+        gpus = []
+        for index, info in _card_records(include_metrics=True):
+            if _card_series(info) != "K500SM_AI":
+                continue
+            try:
+                used = int(info["vram Total Used Memory (MiB)"])
+                total = int(info["vram Total Memory (MiB)"])
+            except (KeyError, ValueError, TypeError, OverflowError):
+                continue
+            if total <= 0 or used < 0 or used > total:
+                continue
+            gpus.append(GPUInfo(
+                index=index, name="Hygon DCU K500SM_AI",
+                memory_used_mib=used, memory_total_mib=total,
+                utilization_pct=_utilization_pct(info.get("HCU use (%)")),
+            ))
+        return sorted(gpus, key=lambda gpu: gpu.index)
+
+
+def detect_hygon_backend() -> HygonDcuBackend:
+    series = {_card_series(info) for _, info in _card_records()}
+    if "K500SM_AI" in series:
+        return HygonK500Backend()
+    if series and series <= {"Z100", "Z100L"}:
+        return HygonDcuBackend()
+    raise ValueError(
+        "Hygon runtime detected, but the card series could not be identified as "
+        "K500SM_AI or Z100/Z100L. Check hy-smi --showproductname --json "
+        "or select the confirmed --card explicitly."
+    )

@@ -62,7 +62,7 @@ def build_parser() -> argparse.ArgumentParser:
         description="Agent-native GPU infrastructure CLI for Chinese domestic GPUs (MTT S5000 / MUSA 5.2+).",
     )
     parser.add_argument("--version", action="version", version=f"cngpu-kit {__version__}")
-    parser.add_argument("--card", "--backend", dest="backend", default="auto", help="Target GPU card/backend (auto | mtt-s5000 | mtt-s4000 | thead-zhenwu-810e | dcu-z100 | ascend-910a)")
+    parser.add_argument("--card", "--backend", dest="backend", default="auto", help="Target GPU card/backend (auto | mtt-s5000 | mtt-s4000 | thead-zhenwu-810e | dcu-z100 | dcu-k500sm-ai | ascend-910a)")
     parser.add_argument("--json", action="store_true", dest="as_json", help="Emit structured JSON envelope")
     parser.add_argument("--compact", action="store_true", help="Compact single-line JSON (with --json)")
 
@@ -286,7 +286,7 @@ def _dispatch(args: argparse.Namespace, *, as_json: bool, compact: bool) -> int:
     try:
         backend = get_backend(args.backend)
     except ValueError as exc:
-        resp = AgentResponse(command="init", status="fail", exit_code=EXIT_ERROR, summary=str(exc))
+        resp = AgentResponse(command="init", backend="unknown", status="fail", exit_code=EXIT_ERROR, summary=str(exc))
         return _emit(resp, as_json=as_json, compact=compact, human_fn=lambda r: r.summary)
 
     if args.command == "roofline":
