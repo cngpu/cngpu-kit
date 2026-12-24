@@ -1,5 +1,7 @@
 # `cngpu` (`cngpu-kit`) — Unified Agent-Native Infra CLI for Chinese Domestic GPUs
 
+[![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](https://github.com/the-shop/mitnc/blob/main/LICENSE)
+
 > **琥珀核（Amber Core · [cngpu.org](https://cngpu.org)）** 国产算力卡开源社区官方命令行工具。零第三方依赖，纯 Python（3.10+），内置离线数据快照，用于查询国产算力卡真机验证过的开源库、运行校准勘误体检与性能基线回归检查。
 
 **`cngpu-kit`** (PyPI package: `cngpu`, CLI: `cngpu`) is a zero-dependency pure-Python CLI + agent playbook ([`SKILL.md`](https://github.com/cngpu/cngpu-kit/blob/main/SKILL.md) / [`AGENTS.md`](https://github.com/cngpu/cngpu-kit/blob/main/AGENTS.md)) built as a **common control plane across Chinese domestic GPUs**, shipping **5 per-card packs** out of the box (`mtt-s5000`, `thead-zhenwu-810e`, `mtt-s4000`, `dcu-z100`, `ascend-910a`).
@@ -185,4 +187,4 @@ cngpu run --gpus 1 --timeout 120 --json -- cngpu cap check s5000-moe-fusion --wi
 
 ## License
 
-Apache-2.0 — see [LICENSE](https://github.com/cngpu/cngpu-kit/blob/main/LICENSE).
+MITNC-1.0 (`LicenseRef-MITNC-1.0`) — see [LICENSE](https://github.com/cngpu/cngpu-kit/blob/main/LICENSE).
